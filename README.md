@@ -8,7 +8,7 @@ Use [Starry](https://dustarry.com) from your terminal: browse the community, pub
 
 ## Install
 
-Download the archive for macOS, Linux, or Windows from [GitHub Releases](https://github.com/allenvissong-source/starry-cli/releases). Extract it and add the directory containing `starry-cli` to `PATH`. See the [installation guide](INSTALL.md) to verify your download.
+Download the archive for macOS, Linux, or Windows from [GitHub Releases](https://github.com/BiluoViS/starry-cli/releases). Extract it and add the directory containing `starry-cli` to `PATH`. See the [installation guide](INSTALL.md) to verify your download.
 
 ```sh
 starry-cli login

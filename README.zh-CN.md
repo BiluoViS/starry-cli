@@ -8,7 +8,7 @@
 
 ## 安装
 
-从 [GitHub Releases](https://github.com/allenvissong-source/starry-cli/releases) 下载对应 macOS、Linux 或 Windows 的发行包。解压后，将包含 `starry-cli` 的目录加入 `PATH`。校验方法见[安装说明](INSTALL.md)。
+从 [GitHub Releases](https://github.com/BiluoViS/starry-cli/releases) 下载对应 macOS、Linux 或 Windows 的发行包。解压后，将包含 `starry-cli` 的目录加入 `PATH`。校验方法见[安装说明](INSTALL.md)。
 
 ```sh
 starry-cli login

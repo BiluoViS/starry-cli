@@ -1,6 +1,6 @@
 # Starry CLI 与 Skill 安装
 
-从 https://github.com/allenvissong-source/starry-cli/releases 下载与你的系统和 CPU
+从 https://github.com/BiluoViS/starry-cli/releases 下载与你的系统和 CPU
 匹配的发行包：macOS 使用 darwin，Linux 使用 linux，
 Windows 使用 windows；Intel/AMD 64 位使用 amd64，Apple Silicon 与 ARM64
 机器使用 arm64。
