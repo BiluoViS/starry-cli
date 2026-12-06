@@ -2,5 +2,6 @@
 .env.local
 *.local.json
 /starry-cli
+/starry-mcp
 *.exe
 dist/

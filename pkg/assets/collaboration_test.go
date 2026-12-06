@@ -55,7 +55,7 @@ func TestAcquireUsesCompleteGraphIntentAndRejectsForkOnlyFields(t *testing.T) {
 	}))
 	defer server.Close()
 	client, _ := transport.NewClient(transport.Config{BackendURL: server.URL})
-	input := `{"type":"collection","owner":"1000","slug":"set","requestKey":"acquire-set","expectedRevision":"12345678-1234-4234-8234-123456789abc","planHash":"` + strings.Repeat("a", 64) + `"}`
+	input := `{"type":"collection","owner":"1000","slug":"set","requestKey":"acquire-set","mode":"durable","expectedRevision":"12345678-1234-4234-8234-123456789abc","planHash":"` + strings.Repeat("a", 64) + `"}`
 	if !IsCollaboration("assets_acquire") {
 		t.Fatal("acquire not dispatched")
 	}
@@ -66,15 +66,13 @@ func TestAcquireUsesCompleteGraphIntentAndRejectsForkOnlyFields(t *testing.T) {
 	if _, err := Collaboration(context.Background(), client, "delegate", "assets_acquire", json.RawMessage(bad)); err == nil {
 		t.Fatal("acquire accepted fork-only field")
 	}
-	readonly := strings.TrimSuffix(input, "}") + `,"mode":"read_only"}`
-	if _, err := Collaboration(context.Background(), client, "delegate", "assets_acquire", json.RawMessage(readonly)); err != nil {
-		t.Fatal("read-only acquisition rejected", err)
+	for _, mode := range []string{"read_only", "editable", "", "public_copy"} {
+		bad := strings.Replace(input, `"mode":"durable"`, `"mode":"`+mode+`"`, 1)
+		if _, err := Collaboration(context.Background(), client, "delegate", "assets_acquire", json.RawMessage(bad)); err == nil {
+			t.Fatal("accepted mode", mode)
+		}
 	}
-	unknown := strings.TrimSuffix(input, "}") + `,"mode":"public_copy"}`
-	if _, err := Collaboration(context.Background(), client, "delegate", "assets_acquire", json.RawMessage(unknown)); err == nil {
-		t.Fatal("unknown acquisition mode accepted")
-	}
-	if calls != 2 {
+	if calls != 1 {
 		t.Fatal(calls)
 	}
 }
@@ -124,8 +122,8 @@ func TestAcquisitionPlanAndCommitPreserveExplicitEmptySelection(t *testing.T) {
 		calls++
 		var body map[string]any
 		json.NewDecoder(r.Body).Decode(&body)
-		selection, ok := body["selection"].([]any)
-		if !ok || len(selection) != 0 || body["strategy"] != "copy" || body["mode"] != "read_only" {
+		_, partial := body["selection"]
+		if partial || body["strategy"] != "copy" || body["mode"] != "durable" {
 			t.Fatal("explicit choices changed", body)
 		}
 		if calls == 1 {
@@ -141,7 +139,7 @@ func TestAcquisitionPlanAndCommitPreserveExplicitEmptySelection(t *testing.T) {
 	}))
 	defer server.Close()
 	client, _ := transport.NewClient(transport.Config{BackendURL: server.URL})
-	plan := `{"type":"collection","owner":"1000","slug":"set","revision":"12345678-1234-4234-8234-123456789abc","selection":[],"strategy":"copy","mode":"read_only"}`
+	plan := `{"type":"collection","owner":"1000","slug":"set","revision":"12345678-1234-4234-8234-123456789abc","strategy":"copy","mode":"durable"}`
 	if _, err := Collaboration(context.Background(), client, "delegate", "assets_plan_acquisition", json.RawMessage(plan)); err != nil {
 		t.Fatal(err)
 	}

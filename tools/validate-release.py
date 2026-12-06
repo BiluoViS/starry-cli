@@ -1,4 +1,5 @@
 """Verify archives, provenance, capabilities and all standalone Skill references."""
+import argparse
 import hashlib
 import json
 from pathlib import Path, PurePosixPath
@@ -9,9 +10,18 @@ import tarfile
 import zipfile
 
 sys.dont_write_bytecode = True
-from release_source import ROOT, snapshot
+from release_source import ROOT, snapshot, verify_go_binary
+from mcp_notices import render as mcp_notices
+from format_host_release import TARGETS, read_inputs, verify_archive
 
-root = Path(sys.argv[1]).resolve()
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("release_directory", type=Path)
+parser.add_argument("--format-host-dir", required=True, type=Path,
+                    help="directory containing the original format host build inputs")
+args = parser.parse_args()
+root = args.release_directory.resolve()
+if not args.format_host_dir.is_dir():
+    parser.error("--format-host-dir must name an existing build input directory")
 source = ROOT
 skills = ("starry-community", "starry-character", "starry-worldbook", "starry-assets")
 manifest = json.loads((root / "release-manifest.json").read_text())
@@ -37,7 +47,8 @@ for line in (root / "SHA256SUMS").read_text().splitlines():
     if not re.fullmatch(r"[0-9a-f]{64}", digest) or Path(name).name != name or name in checksums:
         raise ValueError("invalid checksum entry")
     checksums[name] = digest
-expected = {f"starry-cli-{os}-{arch}.tar.gz" for os in ("darwin", "linux", "windows") for arch in ("amd64", "arm64")}
+expected = {f"{program}-{target}.tar.gz" for program in ("starry-cli", "starry-mcp") for target in TARGETS}
+expected_mcp_notices = mcp_notices().encode()
 if set(checksums) != expected | {"starry-skills-v1.zip"}:
     raise ValueError("missing or extra release artifact")
 def validate_skills(files, prefix=""):
@@ -97,11 +108,30 @@ for name, digest in checksums.items():
                 raise ValueError("unsafe archive member")
             if path.name == ".DS_Store" or path.name.startswith("._"):
                 raise ValueError("system metadata in release")
+        if name.startswith("starry-mcp-"):
+            binary = "starry-mcp.exe" if "-windows-" in name else "starry-mcp"
+            allowed = {prefix, *(prefix + "/" + item for item in
+                       (binary, "README.md", ".env.example", "LICENSE",
+                        "THIRD_PARTY_NOTICES", "release-manifest.json"))}
+            if names != allowed or not archive.getmember(prefix + "/" + binary).mode & 0o111:
+                raise ValueError("invalid MCP package inventory or executable")
+            verify_go_binary(archive.extractfile(prefix + "/" + binary), prefix, manifest["source"]["baseCommit"])
+            for packaged, original in (("README.md", "MCP.md"), (".env.example", ".env.example"),
+                                       ("LICENSE", "LICENSE")):
+                if archive.extractfile(prefix + "/" + packaged).read() != (source / original).read_bytes():
+                    raise ValueError("MCP instructions or license differ from source")
+            if archive.extractfile(prefix + "/THIRD_PARTY_NOTICES").read() != expected_mcp_notices:
+                raise ValueError("MCP module license inventory differs from build graph")
+            if json.loads(archive.extractfile(prefix + "/release-manifest.json").read()) != manifest:
+                raise ValueError("MCP release provenance differs")
+            print(json.dumps({"package": name, "sha256": digest}))
+            continue
         binary = "starry-cli.exe" if "-windows-" in name else "starry-cli"
         if prefix + "/" + binary not in names:
             raise ValueError("missing CLI")
         if not archive.getmember(prefix + "/" + binary).mode & 0o111:
             raise ValueError("CLI is not executable")
+        verify_go_binary(archive.extractfile(prefix + "/" + binary), prefix, manifest["source"]["baseCommit"])
         if archive.extractfile(prefix + "/README.md").read() != (source / "INSTALL.md").read_bytes():
             raise ValueError("packaged install instructions differ from source")
         if archive.extractfile(prefix + "/FILES.md").read() != (source / "FILES.md").read_bytes():
@@ -110,20 +140,11 @@ for name, digest in checksums.items():
             raise ValueError("CLI license differs from source")
         if archive.extractfile(prefix + "/THIRD_PARTY_NOTICES").read() != (source / "THIRD_PARTY_NOTICES").read_bytes():
             raise ValueError("CLI third-party notices differ from source")
-        capabilities = json.loads(archive.extractfile(prefix + "/file-capabilities.json").read())
-        if capabilities["fileImportExport"] != capabilities["imagePreparation"] or capabilities["mediaUpload"] != capabilities["imagePreparation"]:
-            raise ValueError("inconsistent image and format capabilities")
-        if capabilities["fileImportExport"] and prefix + "/" + capabilities["host"] not in names:
-            raise ValueError("capability host missing")
-        if capabilities["fileImportExport"] and prefix + "/FORMAT_HOST_NOTICES" not in names:
-            raise ValueError("format host license notices missing")
-        if capabilities["fileImportExport"] and not archive.getmember(prefix + "/" + capabilities["host"]).mode & 0o111:
-            raise ValueError("format host is not executable")
+        target = prefix.removeprefix("starry-cli-")
+        host_files, has_host = verify_archive(archive, prefix, target, read_inputs(args.format_host_dir, target))
         allowed = {prefix, *(prefix + "/" + item for item in
                    (binary, "README.md", "FILES.md", "LICENSE", "THIRD_PARTY_NOTICES",
-                    "file-capabilities.json", "release-manifest.json"))}
-        if capabilities["fileImportExport"]:
-            allowed.update({prefix + "/" + capabilities["host"], prefix + "/FORMAT_HOST_NOTICES"})
+                    "release-manifest.json")), *(prefix + "/" + item for item in host_files)}
         for member_name in names:
             if member_name not in allowed and not any(member_name == prefix + "/" + s or
                     member_name.startswith(prefix + "/" + s + "/") for s in skills):
@@ -132,5 +153,5 @@ for name, digest in checksums.items():
             raise ValueError("embedded release provenance differs")
         files = {m.name: archive.extractfile(m).read() for m in members if m.isfile() and any(m.name.startswith(prefix + "/" + s + "/") for s in skills)}
         validate_skills(files, prefix + "/")
-        print(json.dumps({"package": name, "skills": list(skills), "fileImportExport": capabilities["fileImportExport"], "sha256": digest}))
-print("Six CLI packages and standalone Skills ZIP verified against exact source.")
+        print(json.dumps({"package": name, "skills": list(skills), "fileImportExport": has_host, "sha256": digest}))
+print("Six CLI packages, six MCP packages and standalone Skills ZIP verified against exact source.")

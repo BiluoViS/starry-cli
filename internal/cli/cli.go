@@ -13,21 +13,11 @@ import (
 	"strings"
 	"time"
 
+	"github.com/allenvissong-source/starry-cli/pkg/actions"
 	"github.com/allenvissong-source/starry-cli/pkg/assets"
-	"github.com/allenvissong-source/starry-cli/pkg/catalog"
 	"github.com/allenvissong-source/starry-cli/pkg/community"
 	"github.com/allenvissong-source/starry-cli/pkg/transport"
 )
-
-var commands = map[string]string{
-	"identity": "account_get_identity", "list": "community_list_posts",
-	"search": "community_search_posts", "topics": "community_list_topics",
-	"post": "community_get_post", "comments": "community_list_comments",
-	"stats": "community_get_my_stats", "notifications": "community_list_notifications",
-	"inbox": "community_get_inbox", "create-dynamic": "community_create_dynamic",
-	"create-article": "community_create_article", "create-comment": "community_create_comment",
-	"operation": "community_get_operation",
-}
 
 const help = `Starry CLI — 直接连接后端，无需 MCP 服务
 用法: starry-cli COMMAND [--input FILE|-] [--config FILE]
@@ -45,6 +35,10 @@ const help = `Starry CLI — 直接连接后端，无需 MCP 服务
       asset operation
       asset preview|publish|policy
       asset acquire-plan|acquire|update-source|fork|stats|notifications|inbox
+      asset acquire-plan / acquire：显式 mode=durable 获取完整固定版本至账号库，不传 selection
+      asset publish：仅正式发布可传 deliveryTermsVersion=local-copy-v1；省略不表示同意
+      asset delivery-fact：按 type、requestKey 查询本账号云端交付事实，不表示本机已安装，不提供下载地址
+      device host-start|host-status|pair|list|manifest|blob|install：本机服务、显式配对和固定版本管理，详见 device --help
       asset suggestions list|get|create|withdraw|reject|adopt
       asset comments list|create
       media upload|download|operation
@@ -162,6 +156,9 @@ func Run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 		return 0
 	}
 	command := args[0]
+	if command == "device" {
+		return runDevice(ctx, args[1:], stdout, stderr)
+	}
 	resourceName := ""
 	if command == "asset" || command == "character" || command == "worldbook" || command == "skill" || command == "collection" || command == "media" || command == "resource" {
 		parts := []string{command}
@@ -170,48 +167,18 @@ func Run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 			parts = append(parts, args[index])
 			index++
 		}
-		resourceName = map[string]string{
-			"asset search": "assets_search", "asset get": "assets_get_revision",
-			"asset package": "assets_get_package", "asset revisions": "assets_list_revisions", "asset diff": "assets_diff",
-			"asset lineage":  "assets_list_lineage",
-			"character list": "catalog_list_characters", "character get": "catalog_get_character",
-			"character bindings":    "catalog_list_character_bindings",
-			"character skills list": "catalog_list_character_skills",
-			"character skills bind": "catalog_create_skill_binding", "character skills update": "catalog_update_skill_binding",
-			"character skills unbind": "catalog_delete_skill_binding", "character skills apply": "catalog_apply_character_skills",
-			"skill list": "catalog_list_skills", "skill get": "catalog_get_skill",
-			"resource use-access":  "catalog_check_use_access",
-			"resource edit-access": "catalog_check_edit_access",
-			"skill create":         "catalog_create_skill", "skill update": "catalog_update_skill", "skill delete": "catalog_delete_skill",
-			"collection list": "catalog_list_collections", "collection get": "catalog_get_collection",
-			"collection create": "catalog_create_collection", "collection update": "catalog_update_collection", "collection delete": "catalog_delete_collection",
-			"collection items list": "catalog_list_collection_items", "collection items apply": "catalog_apply_collection_items",
-			"worldbook list": "catalog_list_worldbooks", "worldbook get": "catalog_get_worldbook",
-			"worldbook entries list": "catalog_list_worldbook_entries", "worldbook entries get": "catalog_get_worldbook_entry",
-			"character create": "catalog_create_character", "character update": "catalog_update_character", "character delete": "catalog_delete_character",
-			"worldbook create": "catalog_create_worldbook", "worldbook update": "catalog_update_worldbook", "worldbook delete": "catalog_delete_worldbook",
-			"worldbook entries create": "catalog_create_worldbook_entry", "worldbook entries update": "catalog_update_worldbook_entry",
-			"worldbook entries delete": "catalog_delete_worldbook_entry", "worldbook entries apply": "catalog_apply_worldbook_entry_changes",
-			"character bind": "catalog_bind_worldbook", "character unbind": "catalog_unbind_worldbook",
-			"character media set": "catalog_set_character_media", "worldbook media set": "catalog_set_worldbook_media",
-			"asset operation": "assets_get_operation",
-			"asset fork":      "assets_fork", "asset stats": "assets_get_my_stats",
-			"asset notifications": "assets_list_notifications", "asset inbox": "assets_get_inbox",
-			"asset suggestions list": "assets_list_suggestions", "asset suggestions get": "assets_get_suggestion",
-			"asset suggestions create": "assets_create_suggestion", "asset suggestions withdraw": "assets_withdraw_suggestion",
-			"asset suggestions reject": "assets_reject_suggestion", "asset suggestions adopt": "assets_adopt_suggestion",
-			"asset comments list": "assets_list_comments", "asset comments create": "assets_create_comment",
-			"asset preview": "assets_preview_publish", "asset publish": "assets_publish", "asset policy": "assets_update_policy",
-			"asset acquire":       "assets_acquire",
-			"asset acquire-plan":  "assets_plan_acquisition",
-			"asset update-source": "assets_get_skill_update_source",
-			"media upload":        "local_media_upload", "media download": "local_media_download",
-			"media operation":  "assets_get_upload",
-			"character import": "local_character_import", "character export": "local_character_export",
-			"worldbook import": "local_worldbook_import", "worldbook export": "local_worldbook_export",
-			"skill import": "local_skill_import", "skill export": "local_skill_export",
-			"collection import": "local_collection_import", "collection export": "local_collection_export",
-		}[strings.Join(parts, " ")]
+		resourceCommand := strings.Join(parts, " ")
+		if definition, ok := actions.Command(resourceCommand); ok {
+			resourceName = definition.Name
+		} else {
+			resourceName = map[string]string{
+				"media upload": "local_media_upload", "media download": "local_media_download",
+				"character import": "local_character_import", "character export": "local_character_export",
+				"worldbook import": "local_worldbook_import", "worldbook export": "local_worldbook_export",
+				"skill import": "local_skill_import", "skill export": "local_skill_export",
+				"collection import": "local_collection_import", "collection export": "local_collection_export",
+			}[resourceCommand]
+		}
 		if resourceName == "" {
 			return report(stderr, errors.New("unknown resource action; use --help"))
 		}
@@ -222,12 +189,14 @@ func Run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 		identityAction = args[1]
 		args = append([]string{command}, args[2:]...)
 	}
-	name, ok := commands[command]
+	definition, ok := actions.Command(command)
+	name := definition.Name
 	if resourceName != "" {
 		name, ok = resourceName, true
 	}
 	if identityAction != "" {
-		name, ok = map[string]string{"list": "ai_identity_list", "create": "ai_identity_create", "update": "ai_identity_update"}[identityAction]
+		definition, ok = actions.Command("identity " + identityAction)
+		name = definition.Name
 		if !ok {
 			return report(stderr, errors.New("unknown identity action"))
 		}
@@ -245,7 +214,18 @@ func Run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 	dispatch := flags.Bool("dispatch", false, "dispatch notifications to configured host")
 	domain := flags.String("domain", "", "community or assets inbox")
 	statePath := flags.String("state-file", "", "private local dispatch state")
-	if err := flags.Parse(args[1:]); err != nil || flags.NArg() != 0 {
+	if err := flags.Parse(args[1:]); errors.Is(err, flag.ErrHelp) {
+		if definition, found := actions.Lookup(name); found {
+			fmt.Fprintf(stdout, "starry-cli %s [--input FILE|-] [--config FILE]\n%s\n%s\n",
+				definition.Command, definition.Name, definition.Description)
+			for _, scopes := range definition.ScopeSets {
+				fmt.Fprintf(stdout, "scopes: %s\n", strings.Join(scopes, " + "))
+			}
+			return 0
+		}
+		fmt.Fprint(stdout, help)
+		return 0
+	} else if err != nil || flags.NArg() != 0 {
 		return report(stderr, errors.New("invalid flags; credentials cannot be passed as arguments"))
 	}
 	if *domain != "" && command != "watch" || *domain != "" && *domain != "community" && *domain != "assets" || *domain == "assets" && *dispatch {
@@ -351,7 +331,7 @@ func Run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 		return 0
 	}
 	raw := json.RawMessage(`{}`)
-	inputLimit := int64(catalog.InputLimit(name))
+	inputLimit := int64(actions.InputLimit(name))
 	if *input == "-" {
 		raw, err = readBounded(stdin, inputLimit)
 	} else if *input != "" {

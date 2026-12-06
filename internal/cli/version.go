@@ -29,6 +29,7 @@ func versionInfo() map[string]any {
 	return map[string]any{"version": Version, "releaseId": ReleaseID, "sourceCommit": commit,
 		"sourceDigest": SourceDigest, "sourceDirty": dirty, "builtAt": BuildTime,
 		"os": runtime.GOOS, "arch": runtime.GOARCH, "goVersion": runtime.Version(),
+		"deviceHostDiscovery": 1,
 		"defaultEndpoints": map[string]string{"backendUrl": transport.ProductionBackendURL,
 			"publicWebUrl": transport.ProductionPublicWebURL, "casDirectUploadOrigin": transport.ProductionCASDirectUploadOrigin}}
 }

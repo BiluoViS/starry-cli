@@ -8,13 +8,11 @@ CLI 通过获准的 HTTP 接口操作工作区与正式资源。文件转换由�
 
 ## 格式与发行
 
-正式资源获取先运行 `asset acquire-plan`（MCP `assets_plan_acquisition`），核对账号库内的新建、同版复用与另存冲突，再把返回的 `plan_hash` 作为 `planHash` 传给 `asset acquire`。两步保持相同固定 revision、模式、选择和策略；`plan_changed` 要重新审读，结果不明则保留原提交输入查操作，不自动生成新意图。
+正式资源获取只接受显式 `mode: "durable"`，没有默认模式。先运行 `asset acquire-plan`（MCP `assets_plan_acquisition`），核对根修订、完整固定依赖、条款、摘要与冲突，再把返回的 `plan_hash` 作为 `planHash` 传给 `asset acquire`。两步保持相同固定 revision、模式和策略；`plan_changed` 要重新审读，结果不明保留原意图查历史操作。
 
-`selection` 为根成员地址 `type/owner/slug/revision` 数组，省略选择完整图，空数组选择无成员。所选依赖完整保留。`strategy` 为 `reuse`（默认）或 `copy`；复用只针对未改动的同模式同版资源，其他资源保留并另存。返回 `resource_ids` 与 `reused_ids` 供完整回读。普通创建、更新和复制不能提供或改写内部 `catalog_acquisition_*` 授权库存。
+不传 `selection`（即使空数组或 null 也拒绝）或 `skillUpdate`。`strategy` 为 `reuse`（默认）或 `copy`；复用只针对未改动的同版资源。提交成功是账号库交付，不等于设备安装成功，也不授予再发布。由设备 Host 安装并验证完整字节后才能报告本机就绪。
 
-已获取 Skill 的新版先用 `asset update-source`（MCP `assets_get_skill_update_source`）传已有 `id`，从受保护谱系取得真实来源、原获取 revision 与最新可读 revision。读取两个固定包完成比较；不要从可编辑来源标签猜地址。读取需 `catalog.skill.read` 与 `assets.skill.read`。
-
-更新选定角色时，计划和提交都传相同的 `skillUpdate: {sourceSkillId, expectedVersion, bindings: [{id, expectedVersion}]}`。版本是 Catalog `entity_version`，绑定默认不选，显式空数组只获取新版。计划 `binding_updates` 可回读作者推荐和保留的稀疏使用者配置；提交原子获取新版并替换选定绑定锚点，旧 Skill 与其他角色保留。回执 `updated_bindings` 含旧/新绑定 ID；完整回读这些资源以及原绑定删除。此操作额外要求 `catalog.character.bindings.write`，计划过期重新审阅，结果不明保留原输入查原操作。
+已获取 Skill 可独立用 `asset update-source`（MCP `assets_get_skill_update_source`）传已有 `id`，从受保护谱系比较原修订与最新可读修订；需 `catalog.skill.read` 与 `assets.skill.read`。获取新版不会切换既有绑定。需要切版时，另走显式的绑定更新或设备本地更新流程，保留旧 Skill 和未选绑定。
 
 角色支持 JSON、PNG `chara`、CharX 和当前 codec 的 `.starry` 角色包。
 独立世界书只支持 JSON；`.starry` 角色包可携带多本世界书。
@@ -37,13 +35,16 @@ embedded 绑定；空条目不会被当作未附带世界书。
 目录结构为 `<目录>/<系统>-<架构>/starry-format-host`，Windows 程序增加 `.exe`。
 每个宿主旁须提供 `<程序名>.NOTICES`，包含实际编译组件的第三方许可证，
 发行包保留为 `FORMAT_HOST_NOTICES`。
-打包仅消费明确提供的程序，未提供的目标在能力清单中关闭对应功能：
+正式发行必须提供 macOS arm64 格式宿主。其他目标按实际提供的程序开启文件能力。
+能力清单记录格式宿主和许可文件的 SHA-256。维护者须保留原构建输入供独立复核：
 
 ```sh
 STARRY_FORMAT_HOST_DIR=/已有的宿主目录 sh tools/package-release.sh /已有空目录
+python3 tools/validate-release.py /制品目录 --format-host-dir /已有的宿主目录
 ```
 
-所有包均生成 SHA256SUMS。
+所有包均生成 SHA256SUMS。校验通过后才输出制品。发行验证核对 CLI/MCP 的入口、
+目标架构和同一个干净提交，并将随包宿主及许可原字节与构建输入比对。
 升级时先核验校验值，再把 CLI、宿主、能力文件一起替换。没有配置发布者
 签名或公证，校验和只能验证字节，不能证明发布者身份。
 
