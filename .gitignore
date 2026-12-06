@@ -5,3 +5,4 @@
 /starry-mcp
 *.exe
 dist/
+__pycache__/
