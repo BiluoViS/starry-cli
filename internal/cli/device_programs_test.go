@@ -1,0 +1,118 @@
+package cli
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"runtime"
+	"testing"
+)
+
+func testLibraryComponents() map[string]any {
+	return map[string]any{
+		"release": "test",
+		"service": map[string]any{"protocol": "starry-workspace", "version": 1},
+		"data":    map[string]any{"workspace": 1, "conversation": 1, "authoring": 2, "resource_envelope": 1},
+	}
+}
+
+func testNativePackage(t *testing.T, host string) (string, string) {
+	t.Helper()
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(root, 0700); err != nil {
+		t.Fatal(err)
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var files []programFile
+	for _, name := range []string{"starry-workspace-host", "starry-host-desktop", "starry-workspace-migrate",
+		"components/v1/bin/starry-cli", "components/v1/bin/starry-format-host", "components/v1/bin/starry-forge", "identity/ailore.md"} {
+		source := exe
+		if name == "starry-workspace-host" && host != "" {
+			source = host
+		}
+		raw, err := os.ReadFile(source)
+		if err != nil {
+			t.Fatal(err)
+		}
+		target := filepath.Join(root, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(target), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(target, raw, 0700); err != nil {
+			t.Fatal(err)
+		}
+		files = append(files, programFile{Path: name, Size: int64(len(raw)), SHA256: bytesDigest(raw), Executable: name != "identity/ailore.md"})
+	}
+	if runtime.GOOS == "linux" {
+		if err := os.MkdirAll(filepath.Join(root, "lib"), 0700); err != nil {
+			t.Fatal(err)
+		}
+		raw := []byte("isolated non-executed SQLite fixture")
+		if err := os.WriteFile(filepath.Join(root, "lib/libsqlite3.so"), raw, 0600); err != nil {
+			t.Fatal(err)
+		}
+		files = append(files, programFile{Path: "lib/libsqlite3.so", Size: int64(len(raw)), SHA256: bytesDigest(raw)})
+	}
+	raw, err := json.Marshal(programInventory{
+		Version: 1, Release: "v1", Platform: nativePackagePlatform(), Architecture: nativePackageArch(),
+		Components: testLibraryComponents(), Files: files,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "workspace-programs.json"), raw, 0600); err != nil {
+		t.Fatal(err)
+	}
+	return root, bytesDigest(raw)
+}
+
+func TestCompletePackageInstallIsAtomicAndRejectsUnlistedOrChangedAssets(t *testing.T) {
+	if runtime.GOOS != "darwin" && runtime.GOOS != "linux" {
+		t.Skip("native protected process path")
+	}
+	source, pin := testNativePackage(t, "")
+	directory, err := managedProgramRoot(filepath.Join(t.TempDir(), "programs"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := installProgramPackage(context.Background(), source, pin, directory, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Directory == source {
+		t.Fatal("installation reused the mutable source")
+	}
+	before, err := os.ReadFile(filepath.Join(directory, "active.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	asset := filepath.Join(source, "identity/ailore.md")
+	if err := os.WriteFile(asset, []byte("changed asset"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := installProgramPackage(context.Background(), source, pin, directory, true); err == nil {
+		t.Fatal("changed nested asset accepted")
+	}
+	after, _ := os.ReadFile(filepath.Join(directory, "active.json"))
+	if !bytes.Equal(before, after) {
+		t.Fatal("failed install changed the active pointer")
+	}
+	if _, err := activeProgramPackage(directory); err != nil {
+		t.Fatal("failed source install damaged existing programs", err)
+	}
+	unlisted := filepath.Join(result.Directory, "unexpected.so")
+	if err := os.WriteFile(unlisted, []byte("unexpected"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := activeProgramPackage(directory); err == nil {
+		t.Fatal("unlisted dynamic library accepted")
+	}
+}
