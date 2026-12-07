@@ -155,6 +155,16 @@ func Call(ctx context.Context, client *transport.Client, token, name string, dat
 	var path string
 	var err error
 	switch name {
+	case "assets_get_delivery_fact":
+		var in DeliveryFactInput
+		if err := transport.DecodeInput(data, &in); err != nil {
+			return nil, err
+		}
+		fact, err := GetDeliveryFact(ctx, client, token, in)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{"data": fact}, nil
 	case "assets_search":
 		var in SearchInput
 		err = transport.DecodeInput(data, &in)

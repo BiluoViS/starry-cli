@@ -11,7 +11,7 @@ import (
 	"github.com/allenvissong-source/starry-cli/pkg/transport"
 )
 
-func TestSkillUpdateSourceAndExactAcquisitionChoices(t *testing.T) {
+func TestSkillUpdateSourceRemainsSeparateFromDurableAcquisition(t *testing.T) {
 	id := "12345678-1234-4234-8234-123456789abc"
 	update := `{"sourceSkillId":"` + id + `","expectedVersion":4,"bindings":[{"id":"` + id + `","expectedVersion":3}]}`
 	calls := 0
@@ -26,13 +26,7 @@ func TestSkillUpdateSourceAndExactAcquisitionChoices(t *testing.T) {
 				t.Fatal("source lookup lost owned ID", body)
 			}
 		} else {
-			raw, _ := json.Marshal(body["skillUpdate"])
-			var want any
-			json.Unmarshal([]byte(update), &want)
-			expected, _ := json.Marshal(want)
-			if string(raw) != string(expected) {
-				t.Fatal("selected binding versions lost", body)
-			}
+			t.Error("embedded update reached backend")
 		}
 		w.Write([]byte(`{"success":true,"data":{"id":"skill","plan_hash":"hash"}}`))
 	}))
@@ -41,26 +35,26 @@ func TestSkillUpdateSourceAndExactAcquisitionChoices(t *testing.T) {
 	if _, err := Collaboration(context.Background(), client, "delegate", "assets_get_skill_update_source", json.RawMessage(`{"id":"`+id+`"}`)); err != nil {
 		t.Fatal(err)
 	}
-	plan := `{"type":"skill","owner":"1000","slug":"role","revision":"` + id + `","skillUpdate":` + update + `}`
-	if _, err := Collaboration(context.Background(), client, "delegate", "assets_plan_acquisition", json.RawMessage(plan)); err != nil {
-		t.Fatal(err)
-	}
-	commit := strings.Replace(plan, `"revision":`, `"expectedRevision":`, 1)
-	commit = strings.TrimSuffix(commit, "}") + `,"requestKey":"update-role","planHash":"` + strings.Repeat("a", 64) + `"}`
-	if _, err := Collaboration(context.Background(), client, "delegate", "assets_acquire", json.RawMessage(commit)); err != nil {
-		t.Fatal(err)
-	}
-	for _, invalid := range []string{
-		strings.Replace(plan, `"type":"skill"`, `"type":"character"`, 1),
-		strings.Replace(plan, `"expectedVersion":4`, `"expectedVersion":0`, 1),
-		strings.Replace(plan, `"expectedVersion":3`, `"expectedVersion":0`, 1),
-		strings.Replace(plan, `"bindings":[{"id":"`+id+`","expectedVersion":3}]`, `"bindings":null`, 1),
-	} {
-		if _, err := Collaboration(context.Background(), client, "delegate", "assets_plan_acquisition", json.RawMessage(invalid)); err == nil {
-			t.Fatal("invalid update reached API", invalid)
+	plan := `{"type":"skill","owner":"1000","slug":"role","revision":"` + id + `","mode":"durable"}`
+	commit := strings.TrimSuffix(strings.Replace(plan, `"revision":`, `"expectedRevision":`, 1), "}") + `,"requestKey":"update-role","planHash":"` + strings.Repeat("a", 64) + `"}`
+	for name, input := range map[string]string{"assets_plan_acquisition": plan, "assets_acquire": commit} {
+		for _, extra := range []string{`"skillUpdate":` + update, `"skillUpdate":null`, `"selection":[]`, `"selection":null`, `"selection":["skill/1000/role/` + id + `"]`} {
+			bad := strings.TrimSuffix(input, "}") + "," + extra + "}"
+			if _, err := Collaboration(context.Background(), client, "delegate", name, json.RawMessage(bad)); err == nil {
+				t.Fatalf("%s accepted %s", name, extra)
+			}
+		}
+		for _, mode := range []string{"", `"mode":null`, `"mode":""`, `"mode":"editable"`, `"mode":"read_only"`} {
+			bad := strings.Replace(input, `,"mode":"durable"`, "", 1)
+			if mode != "" {
+				bad = strings.TrimSuffix(bad, "}") + "," + mode + "}"
+			}
+			if _, err := Collaboration(context.Background(), client, "delegate", name, json.RawMessage(bad)); err == nil {
+				t.Fatalf("%s accepted retired or missing mode %s", name, mode)
+			}
 		}
 	}
-	if calls != 3 {
-		t.Fatal("invalid update made API request", calls)
+	if calls != 1 {
+		t.Fatalf("expected update-source read only, got %d calls", calls)
 	}
 }

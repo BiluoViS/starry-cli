@@ -27,6 +27,8 @@ func TestDiscoveryRequiresCompleteScopeCombination(t *testing.T) {
 		{"assets_get_operation", "", []string{"assets.character.package.read"}, true},
 		{"ai_identity_create", "oauth_refresh", []string{"ai_identity.self"}, false},
 		{"ai_identity_create", "manual", []string{"ai_identity.self"}, true},
+		{"assets_get_delivery_fact", "", []string{"assets.character.read"}, false},
+		{"assets_get_delivery_fact", "", []string{"catalog.character.read"}, true},
 	} {
 		d, found := Lookup(row.action)
 		if !found || d.Visible(community.Principal{Scopes: row.scopes, CredentialKind: row.kind}) != row.visible {

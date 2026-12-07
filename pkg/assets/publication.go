@@ -23,6 +23,14 @@ type PublicationInput struct {
 	Visibility          string `json:"visibility,omitempty" jsonschema:"First publish only: private, unlisted or public; later changes use policy"`
 	PackageAccessPolicy string `json:"packageAccessPolicy,omitempty" jsonschema:"First publish only: package policy; ordinary republish preserves current policy"`
 }
+
+// FormalPublicationInput is for the confirmed publish step, never the preview.
+// Omitting terms does not opt a revision into durable delivery.
+type FormalPublicationInput struct {
+	PublicationInput
+	DeliveryTermsVersion *string `json:"deliveryTermsVersion,omitempty" jsonschema:"Publish only: explicitly opt this fixed revision into local-copy-v1 delivery terms; omit unless authorized. Does not grant rights over dependencies."`
+}
+
 type PolicyPatch struct {
 	Visibility          *string  `json:"visibility,omitempty"`
 	DerivativePolicy    *string  `json:"derivative_policy,omitempty"`
@@ -65,10 +73,18 @@ func Publication(ctx context.Context, client *transport.Client, token, name stri
 		raw, _ := json.Marshal(in)
 		json.Unmarshal(raw, &body)
 	} else {
-		var in PublicationInput
-		if err := transport.DecodeInput(data, &in); err != nil {
+		var formal FormalPublicationInput
+		var wire any = &formal.PublicationInput
+		if action == "publish" {
+			wire = &formal
+		}
+		if err := transport.DecodeInput(data, wire); err != nil {
 			return nil, err
 		}
+		if formal.DeliveryTermsVersion == nil && inputHasField(data, "deliveryTermsVersion") || formal.DeliveryTermsVersion != nil && *formal.DeliveryTermsVersion != LocalCopyTermsVersion {
+			return nil, errors.New("unknown deliveryTermsVersion")
+		}
+		in := formal.PublicationInput
 		if !publicationIntent.MatchString(in.RequestKey) || !UUID.MatchString(in.DraftID) || !slugID.MatchString(in.Slug) ||
 			in.PublishAs != "owner" && in.PublishAs != "ai" || in.PublishAs == "owner" && in.AIIdentityID != "" ||
 			in.PublishAs == "ai" && in.AIIdentityID == "" || action == "preview" && (in.PreviewID != "" || in.Snapshot != "") ||
@@ -76,7 +92,7 @@ func Publication(ctx context.Context, client *transport.Client, token, name stri
 			return nil, errors.New("invalid publication input")
 		}
 		kind, key = in.Type, in.RequestKey
-		raw, _ := json.Marshal(in)
+		raw, _ := json.Marshal(wire)
 		json.Unmarshal(raw, &body)
 	}
 	if !IsResourceType(kind) {

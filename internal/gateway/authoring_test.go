@@ -132,3 +132,46 @@ func TestSkillAndCollectionToolsRequireSeparateGrants(t *testing.T) {
 		t.Fatal("ordinary MCP request enlarged", response.StatusCode)
 	}
 }
+
+func TestDurableAcquisitionToolDoesNotRequireForkGrant(t *testing.T) {
+	key := "stai_" + strings.Repeat("a", 80)
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		json.NewEncoder(w).Encode(map[string]any{"success": true, "data": map[string]any{"token": "delegate", "principal": map[string]any{
+			"ownerUserId": "1000", "scopes": []string{"assets.skill.read", "assets.skill.package.read", "catalog.skill.write"}}}})
+	}))
+	defer upstream.Close()
+	handler, err := NewHandler(Config{BackendURL: upstream.URL, ExchangeSecret: strings.Repeat("s", 32)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewServer(handler)
+	defer server.Close()
+	session, err := mcp.NewClient(&mcp.Implementation{Name: "durable-skills", Version: "1"}, nil).Connect(context.Background(),
+		&mcp.StreamableClientTransport{Endpoint: server.URL, HTTPClient: &http.Client{Transport: noStoreCheckingTransport{key, t}}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer session.Close()
+	list, err := session.ListTools(context.Background(), &mcp.ListToolsParams{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, tool := range list.Tools {
+		if tool.Name == "assets_fork" || tool.Name == "assets_publish" {
+			t.Fatal("ungranted derivative or publication tool exposed", tool.Name)
+		}
+		if tool.Name == "assets_acquire" {
+			found = true
+			schema, err := json.Marshal(tool.InputSchema)
+			if err != nil || !strings.Contains(string(schema), `"mode"`) ||
+				strings.Contains(string(schema), `"selection"`) || !strings.Contains(string(schema), `"planHash"`) ||
+				strings.Contains(string(schema), `"skillUpdate"`) {
+				t.Fatal("durable acquisition schema has missing or unrelated choices", err)
+			}
+		}
+	}
+	if !found {
+		t.Fatal("durable acquisition incorrectly required a fork grant")
+	}
+}
