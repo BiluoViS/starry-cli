@@ -279,19 +279,31 @@ func runLocalPair(ctx context.Context, args []string, out, stderr io.Writer) int
 	if err != nil {
 		return report(stderr, errors.New("cannot reserve private local credential destination"))
 	}
+	created, err := file.Stat()
+	if err != nil {
+		_ = file.Close()
+		return report(stderr, errors.New("cannot inspect private local credential destination"))
+	}
 	held, err := c.PairLocal(ctx, string(ticket), *scope == "editionRead")
+	if err != nil {
+		// The exchange failed before anything was written. Release only the
+		// reservation this command created and keep the Host's reason, so the
+		// same destination can be retried with a fresh ticket.
+		_ = file.Close()
+		if current, statErr := os.Lstat(*destination); statErr == nil && os.SameFile(current, created) {
+			_ = os.Remove(*destination)
+		}
+		return report(stderr, err)
+	}
+	encoded, err := json.Marshal(localCredential{
+		Format: "starry-local-client.v1", Root: canonical, WorkspaceID: cfg.WorkspaceID,
+		InstanceID: cfg.InstanceID, Registration: held,
+	})
 	if err == nil {
-		encoded, encodeErr := json.Marshal(localCredential{
-			Format: "starry-local-client.v1", Root: canonical, WorkspaceID: cfg.WorkspaceID,
-			InstanceID: cfg.InstanceID, Registration: held,
-		})
-		err = encodeErr
-		if err == nil {
-			_, err = file.Write(encoded)
-		}
-		if err == nil {
-			err = file.Sync()
-		}
+		_, err = file.Write(encoded)
+	}
+	if err == nil {
+		err = file.Sync()
 	}
 	closeErr := file.Close()
 	if err != nil || closeErr != nil {

@@ -33,7 +33,7 @@ macOS/Linux 使用独立 CLI 安装已备齐的完整 Workspace 分发包：`dev
 
 Host 已在运行时，管理员可签发一次性只读邀请，无需重启：`device local-reader-invite --workspace-root 同一目录 --credential-file 管理凭证绝对路径 --output 新邀请文件绝对路径`。CLI 仅报告签发成功，连接信息和票据写入私有文件。在 DeepSeek Harness 分别填写邀请里的 `connection` 对象与 `ticket` 值；也可用 `device pair --invite-file 新邀请文件绝对路径 --grant-file 新授权文件绝对路径` 消费一次。管理员凭证不传给只读客户端。
 
-`host-stop`、`host-restart` 与 `host-upgrade` 均需该库的管理员凭据。升级要求完整新包和可信摘要，先校验并暂存，排空旧服务后切换活动程序；当前自动升级仅接受既有协议和数据格式。Windows 的原生权限和进程管理路径尚待实现及实机验证；其他平台的实际准出状态仍须以候选矩阵为准。
+`host-stop`、`host-restart` 与 `host-upgrade` 均需该库的管理员凭据。升级要求完整新包和可信摘要，先校验并暂存，排空旧服务后切换活动程序；当前自动升级仅接受既有协议和数据格式。Windows 的原生权限和进程管理路径尚待实机验证；其他平台的实际准出状态仍须以候选矩阵为准。
 
 ### 备份一个已安装的固定版本
 

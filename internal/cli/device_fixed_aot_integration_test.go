@@ -14,6 +14,7 @@ import (
 // Actual CLI processes and the current AOT Host exercise isolated content
 // operations. A prepared distribution can replace the inert companion fixtures.
 func TestFixedContentCLIBackupRestoreAgainstAOT(t *testing.T) {
+	skipUnlessUnix(t)
 	distribution := os.Getenv("STARRY_WORKSPACE_TEST_DISTRIBUTION")
 	host, cli := os.Getenv("STARRY_WORKSPACE_HOST_TEST_EXECUTABLE"), os.Getenv("STARRY_DEVICE_CLI_TEST_EXECUTABLE")
 	var packageSource, packageDigest string
@@ -65,6 +66,7 @@ func TestFixedContentCLIBackupRestoreAgainstAOT(t *testing.T) {
 	run("host-install", "--package", packageSource, "--programs-sha256", packageDigest, "--program-directory", programs)
 	roots := []string{filepath.Join(temporary, "source"), filepath.Join(temporary, "restored")}
 	credentials := []string{filepath.Join(temporary, "source-client.json"), filepath.Join(temporary, "target-client.json")}
+	live := map[string]*map[string]any{}
 	start := func(root, editionTicket string) func() {
 		t.Helper()
 		if err := os.MkdirAll(root, 0700); err != nil {
@@ -74,22 +76,30 @@ func TestFixedContentCLIBackupRestoreAgainstAOT(t *testing.T) {
 		if editionTicket != "" {
 			args = append(args, "--edition-pairing-file", editionTicket)
 		}
-		run(args...)
+		started := run(args...)
+		live[root] = &started
 		credential := credentials[0]
 		if root == roots[1] {
 			credential = credentials[1]
 		}
 		stopped := false
+		// Registered first, so it runs last: a stop the CLI could not complete
+		// must not leave the Host running.
+		t.Cleanup(func() {
+			if !stopped {
+				killHost(context.Background(), temporary, started)
+			}
+		})
 		stop := func() {
 			if stopped {
 				return
 			}
-			stopped = true
 			if _, err := os.Stat(credential); os.IsNotExist(err) {
 				run("local-pair", "--workspace-root", root, "--credential-file", credential,
 					"--ticket-file", filepath.Join(root, "runtime", "admin-pairing-ticket"))
 			}
 			run("host-stop", "--workspace", root, "--credential-file", credential)
+			stopped = true
 		}
 		t.Cleanup(stop)
 		if _, err := os.Stat(credential); os.IsNotExist(err) {
@@ -145,6 +155,7 @@ func TestFixedContentCLIBackupRestoreAgainstAOT(t *testing.T) {
 		after := run("host-upgrade", "--workspace", roots[0],
 			"--program-directory", programs, "--credential-file", credentials[0],
 			"--package", upgrade, "--programs-sha256", pin)
+		*live[roots[0]] = after
 		if after["workspace_id"] != before["workspace_id"] || after["instance_id"] != before["instance_id"] ||
 			after["generation"] == before["generation"] || after["service_pid"] == before["service_pid"] {
 			t.Fatal("upgrade did not replace the owner while preserving library identity")

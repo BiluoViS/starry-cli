@@ -6,16 +6,49 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 )
 
+// skipUnlessUnix hides the opt-in tests that depend on Unix permission bits,
+// process signals and paths.
+func skipUnlessUnix(t *testing.T) {
+	t.Helper()
+	if runtime.GOOS != "darwin" && runtime.GOOS != "linux" {
+		t.Skip("depends on Unix permission bits, process signals and paths")
+	}
+}
+
+// killHost is the last resort when the CLI could not stop a Host. It ends only
+// a live process that runs the Host installed under the test's root.
+func killHost(ctx context.Context, root string, results ...map[string]any) {
+	for _, result := range results {
+		pid, ok := result["service_pid"].(float64)
+		if !ok || pid <= 0 {
+			continue
+		}
+		image, _, alive, err := localProcessImage(ctx, int(pid))
+		if err != nil || !alive || filepath.Base(image) != programName("starry-workspace-host") {
+			continue
+		}
+		if relative, err := filepath.Rel(root, image); err != nil || relative == ".." ||
+			strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
+			continue
+		}
+		if process, err := os.FindProcess(int(pid)); err == nil {
+			_ = process.Kill()
+		}
+	}
+}
+
 // The real CLI and AOT Host run without cloud credentials in disposable roots.
 // Other executable files are inert native fixtures; this is lifecycle evidence,
 // not proof of a complete six-component public release.
 func TestManagedLocalServiceAgainstAOT(t *testing.T) {
+	skipUnlessUnix(t)
 	host, cli := os.Getenv("STARRY_WORKSPACE_HOST_TEST_EXECUTABLE"), os.Getenv("STARRY_DEVICE_CLI_TEST_EXECUTABLE")
 	if host == "" || cli == "" {
 		t.Skip("requires current real CLI and AOT Host")
@@ -60,6 +93,7 @@ func TestManagedLocalServiceAgainstAOT(t *testing.T) {
 	for _, directory := range programs {
 		mustRun("host-install", "--package", source, "--programs-sha256", pin, "--program-directory", directory)
 	}
+	var started []map[string]any
 	stopped := false
 	t.Cleanup(func() {
 		if stopped {
@@ -72,6 +106,12 @@ func TestManagedLocalServiceAgainstAOT(t *testing.T) {
 		_, output, err := run("host-stop", "--workspace", root, "--credential-file", credential)
 		if err != nil {
 			t.Errorf("isolated Host cleanup failed: %v %s", err, output)
+			if len(started) == 0 {
+				if result, _, err := run("host-discover", "--workspace", root); err == nil {
+					started = append(started, result)
+				}
+			}
+			killHost(context.Background(), temporary, started...)
 		}
 	})
 	var wait sync.WaitGroup
@@ -97,6 +137,7 @@ func TestManagedLocalServiceAgainstAOT(t *testing.T) {
 	}
 	var initial map[string]any
 	for result := range results {
+		started = append(started, result)
 		if initial == nil {
 			initial = result
 		}
@@ -160,6 +201,7 @@ func TestManagedLocalServiceAgainstAOT(t *testing.T) {
 		restarted["workspace_id"] != initial["workspace_id"] {
 		t.Fatal("restart changed library identity or retained a stale generation")
 	}
+	started = append(started, restarted)
 	mustRun("local-renew", "--workspace-root", root, "--credential-file", credential)
 	publicPath := filepath.Join(root, "runtime", "local-service.json")
 	original, err := os.ReadFile(publicPath)

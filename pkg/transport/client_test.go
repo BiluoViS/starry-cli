@@ -59,6 +59,42 @@ func TestTransportCreatedMetadataAndBoundaries(t *testing.T) {
 	}
 }
 
+func TestTransportAllowsEmbeddedDotsAndRejectsTraversalSegments(t *testing.T) {
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		if r.URL.Path != "/api/v1/reading/deliveries/character/a..b" {
+			t.Error("request path changed", r.URL.Path)
+		}
+		w.Write([]byte(`{"success":true,"data":{}}`))
+	}))
+	defer server.Close()
+	client, err := NewClient(Config{BackendURL: server.URL})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{
+		"/api/v1/reading/deliveries/character/a..b",
+		"/api/v1/reading/deliveries/character/a%2e%2eb",
+	} {
+		if _, err := client.Request(context.Background(), "GET", path, "token", nil); err != nil {
+			t.Fatal("valid embedded dots rejected", path, err)
+		}
+	}
+	for _, path := range []string{
+		"/api/v1/../secret", "/api/v1/./secret", "/api/v1/%2e%2e/secret",
+		"/api/v1/.%2e/secret", "/api/v1/%2e/secret",
+		"/api/v1/resource%2f..%2fsecret",
+	} {
+		if _, err := client.Request(context.Background(), "GET", path, "token", nil); err == nil {
+			t.Fatal("traversal segment accepted", path)
+		}
+	}
+	if requests.Load() != 2 {
+		t.Fatal("invalid path reached upstream", requests.Load())
+	}
+}
+
 func TestTransportCanceledRequestClosesUpstreamWithoutRetry(t *testing.T) {
 	for _, partialBody := range []bool{false, true} {
 		name := "waiting_for_headers"

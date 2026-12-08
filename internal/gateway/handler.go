@@ -172,7 +172,13 @@ func NewHandler(cfg Config) (http.Handler, error) {
 }
 
 func newServer(b *backend, identity requestIdentity, slots *subscriptionSlots) *mcp.Server {
-	options := &mcp.ServerOptions{SetCacheable: func(_ context.Context, _ mcp.Request, c *mcp.Cacheable) { c.CacheScope = "private"; c.TTLMs = 0 }}
+	options := &mcp.ServerOptions{
+		Capabilities: &mcp.ServerCapabilities{
+			Tools:     &mcp.ToolCapabilities{},
+			Resources: &mcp.ResourceCapabilities{},
+		},
+		SetCacheable: func(_ context.Context, _ mcp.Request, c *mcp.Cacheable) { c.CacheScope = "private"; c.TTLMs = 0 },
+	}
 	scopes := identity.principal.Scopes
 	var server *mcp.Server
 	var mu sync.Mutex

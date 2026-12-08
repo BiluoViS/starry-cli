@@ -22,6 +22,7 @@ import (
 // Explicitly opt into the release-built standalone Host, compiled with isolated
 // loopback-only official API bases. Never uses any existing workspace or grant.
 func TestDeviceCLIImportsDraftIntoStandaloneHost(t *testing.T) {
+	skipUnlessUnix(t)
 	host, runtime := os.Getenv("STARRY_ISOLATED_DRAFT_HOST"), os.Getenv("STARRY_ISOLATED_DRAFT_RUNTIME")
 	if os.Getenv("STARRY_ISOLATED_DRAFT_AOT") != "no-cloud-fixture-v1" || !filepath.IsAbs(host) || !filepath.IsAbs(runtime) {
 		t.Skip("run with an explicitly compiled isolated standalone Host and runtime")
@@ -239,7 +240,12 @@ func TestDeviceCLIImportsDraftIntoStandaloneHost(t *testing.T) {
 		t.Fatal(err)
 	}
 	code, rejected, logs := invoke()
-	if code == 0 || rejected != "" || !bytes.Contains([]byte(logs), []byte("HTTP 409")) {
+	var conflict struct {
+		Error struct {
+			Code string `json:"code"`
+		} `json:"error"`
+	}
+	if code == 0 || rejected != "" || json.Unmarshal([]byte(logs), &conflict) != nil || conflict.Error.Code != "operation_conflict" {
 		t.Fatalf("changed input must conflict under the existing operation ID: %s", logs)
 	}
 	check()

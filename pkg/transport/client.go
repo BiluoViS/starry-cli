@@ -129,8 +129,13 @@ func (b *Client) Do(ctx context.Context, method, path, token, requestKey string,
 		return Response{}, errors.New("invalid API path")
 	}
 	if parseErr != nil || parsed.IsAbs() || parsed.Host != "" || parsed.Fragment != "" ||
-		strings.Contains(parsed.Path, "..") || strings.ContainsAny(path, "\r\n\\") {
+		strings.ContainsAny(path, "\r\n\\") {
 		return Response{}, errors.New("invalid API path")
+	}
+	for _, segment := range strings.Split(parsed.Path, "/") {
+		if segment == "." || segment == ".." {
+			return Response{}, errors.New("invalid API path")
+		}
 	}
 	var reader io.Reader
 	if body != nil {

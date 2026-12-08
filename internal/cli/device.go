@@ -243,7 +243,7 @@ func runDevice(ctx context.Context, args []string, out, stderr io.Writer) int {
 		if err != nil {
 			// Keep a possibly successful write when the close outcome is unknown,
 			// but do not leave an empty grant after a rejected exchange.
-			if invite != "" && grant == "" && statErr == nil {
+			if grant == "" && statErr == nil {
 				if current, currentErr := os.Lstat(*file); currentErr == nil && os.SameFile(made, current) {
 					_ = os.Remove(*file)
 				}

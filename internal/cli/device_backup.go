@@ -94,9 +94,12 @@ func exportBackup(ctx context.Context, target, id string, open editionbackup.Ope
 	}()
 	s, e := editionbackup.WriteStream(ctx, f, id, open)
 	if e != nil {
+		// Close before the deferred removal: Windows cannot delete an open file.
+		_ = f.Close()
 		return editionbackup.Summary{}, e
 	}
 	if e = f.Sync(); e != nil {
+		_ = f.Close()
 		return editionbackup.Summary{}, errors.New("cannot sync complete backup")
 	}
 	if e = f.Close(); e != nil {
