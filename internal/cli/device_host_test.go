@@ -168,3 +168,77 @@ func TestPublicStartupIdentityIsUsableAndDoesNotExposeUnrequestedFields(t *testi
 		}
 	}
 }
+
+func TestPrivateEditionInvitationPairsOnlyAtPinnedIdentity(t *testing.T) {
+	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
+		t.Skip("Unix file permissions")
+	}
+	t.Setenv("STARRY_DEVICE_TICKET", "")
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.Chmod(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	ticketFile := filepath.Join(dir, "invite")
+	grantFile := filepath.Join(dir, "grant")
+	digest := fmt.Sprintf("%x", sha256.Sum256([]byte(`{"v":1}`)))
+	calls := 0
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		if r.Header.Get("Authorization") != "" {
+			t.Error("unexpected auth")
+		}
+		w.Header().Set("X-Starry-Workspace-Components", digest)
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Path == "/api/workspace/v1/pair" {
+			var req map[string]string
+			if json.NewDecoder(r.Body).Decode(&req) != nil || req["ticket"] != "private-test-ticket" || req["scope"] != "editionRead" || req["workspace_id"] != "w" {
+				t.Error("incorrect invitation")
+			}
+		} else if r.URL.Path != "/api/workspace/v1/identity" {
+			t.Error("unexpected probe")
+		}
+		fmt.Fprint(w, `{"protocol":"starry-workspace","version":1,"workspace_id":"w","instance_id":"i","components":{"v":1},"grant":"private-test-grant","scopes":["editionRead"]}`)
+	}))
+	defer s.Close()
+	raw, _ := json.Marshal(map[string]any{"connection": map[string]string{"origin": s.URL, "workspaceId": "w", "instanceId": "i", "componentsDigest": digest, "workspaceRoot": dir}, "ticket": "private-test-ticket"})
+	if err = os.WriteFile(ticketFile, raw, 0600); err != nil {
+		t.Fatal(err)
+	}
+	var out, stderr bytes.Buffer
+	args := []string{"device", "pair", "--invite-file", ticketFile, "--grant-file", grantFile}
+	call := func(a []string) int { return Run(context.Background(), a, nil, &out, &stderr) }
+	if err = privateNewPath(ticketFile); err == nil {
+		t.Fatal("would overwrite invite")
+	}
+	if err = privateNewPath(grantFile); err != nil {
+		t.Fatal(err)
+	}
+	if err = os.Chmod(ticketFile, 0644); err != nil {
+		t.Fatal(err)
+	}
+	if call(args) == 0 || calls != 0 {
+		t.Fatal("accepted exposed invite")
+	}
+	if err = os.Chmod(ticketFile, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if call(append(append([]string{}, args...), "--origin", s.URL)) == 0 || calls != 0 {
+		t.Fatal("mixed origins")
+	}
+	if call(args) != 0 || calls != 2 {
+		t.Fatal(stderr.String())
+	}
+	held, err := os.ReadFile(grantFile)
+	if err != nil || string(held) != "private-test-grant" {
+		t.Fatal("missing grant")
+	}
+	if strings.Contains(out.String()+stderr.String(), "private-test-") {
+		t.Fatal("credential disclosed")
+	}
+	if call(args) == 0 || calls != 2 {
+		t.Fatal("would replace grant")
+	}
+}

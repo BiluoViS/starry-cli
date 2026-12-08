@@ -35,7 +35,7 @@ const help = `Starry CLI — 直接连接后端，无需 MCP 服务
       asset operation
       asset preview|publish|policy
       asset acquire-plan|acquire|update-source|fork|stats|notifications|inbox
-      device host-start|host-status|host-install|host-discover|host-stop|host-restart|host-upgrade：本机服务、显式配对和固定版本管理，详见 device --help
+      device host-start|host-status|pair|list|manifest|blob|install：本机服务、显式配对和固定版本管理，详见 device --help
       asset suggestions list|get|create|withdraw|reject|adopt
       asset comments list|create
       media upload|download|operation
