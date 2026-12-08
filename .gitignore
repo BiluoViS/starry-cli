@@ -2,5 +2,7 @@
 .env.local
 *.local.json
 /starry-cli
+/starry-mcp
 *.exe
 dist/
+__pycache__/

@@ -39,6 +39,12 @@ AI 身份创建工具。
 工具按本次请求的授权过滤。收件箱资源保留两秒授权检查、失效通知、并发限制，
 OAuth 到期或撤销后关闭订阅。私有结果使用 `no-store`、private 和零 TTL。
 
+正式获取只接受显式 `mode=durable`，计划与提交使用同一固定修订、策略和
+`planHash`，不接受 `selection`、`skillUpdate`。发布步骤可在明确授权后传
+`deliveryTermsVersion=local-copy-v1`；预览不能传条款，省略不等于同意。
+`assets_get_delivery_fact` 需要 `catalog.<type>.read`，仅返回六字段历史交付
+事实，不提供下载地址、依赖正文或本机安装证明。
+
 设备管理、配对、本地文件路径和 Workspace Host 操作只由本机 CLI 处理。
 MCP 的媒体工具接受宿主准备的 SHA256 句柄，不读取服务器或用户文件路径。
 
@@ -53,8 +59,13 @@ GOWORK=off go vet ./...
 GOWORK=off go build ./...
 ```
 
+`internal/gateway/durable_contract_test.go` 验证真实 MCP 协商、工具发现、
+schema、授权和 HTTP 转发；`pkg/community/durable_contract_test.go` 验证同模块
+SDK。无需先发布公共 SDK，也不使用本地模块 `replace`。
+
 后端隔离联调的 `STARRY_CLI_SOURCE` 与 `STARRY_MCP_SOURCE` 均指本仓根目录。
 已有变量名表示测试哪个程序，不能再指向旧仓。
 
 发行脚本从同一干净提交同时构建 CLI 与 MCP，各自提供六个系统/架构包。
 终端用户使用 CLI 包；部署者使用 MCP 包及环境配置示例。
+旧本机验收记录保留在 [历史记录](docs/mcp-verification-history.md)，仅表示当时结果。
