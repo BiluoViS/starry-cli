@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/allenvissong-source/starry-cli/pkg/transport"
 	"github.com/allenvissong-source/starry-cli/pkg/workspacehost"
@@ -33,6 +34,10 @@ const deviceHelp = `Device library (no Starry cloud login):
   device list --origin URL --workspace ID --instance ID --components SHA256 [--grant-file FILE] [--after SHA256] [--limit N]
   device manifest --origin URL --workspace ID --instance ID --components SHA256 [--grant-file FILE] --edition SHA256
   device blob --origin URL --workspace ID --instance ID --components SHA256 [--grant-file FILE] --edition SHA256 --hash SHA256
+  device backup-export --origin URL --workspace ID --instance ID --components SHA256 [--grant-file FILE] --edition SHA256 --output ABS_NEW_ARCHIVE
+  device backup-repair --origin URL --workspace ID --instance ID --components SHA256 [--grant-file ADMIN_FILE] --edition EXPECTED_SHA256 --input ABS_ARCHIVE --operation-id ID
+  device backup-restore --workspace-root ABS_PRIVATE_DIRECTORY --credential-file ABS_WRITER_FILE --edition EXPECTED_SHA256 --input ABS_ARCHIVE --operation-id KEY
+  device backup-verify --edition EXPECTED_SHA256 --input ABS_ARCHIVE (offline; no grant, install or restore)
   device import-draft --origin URL --workspace ID --instance ID --components SHA256 [--grant-file WRITER_FILE] --type TYPE --format FORMAT --input ABS_FILE --operation-id KEY
   device source-graph --workspace-root ABS_PRIVATE_DIRECTORY --credential-file ABS_READER_FILE --id RESOURCE_ID
   device freeze --workspace-root ABS_PRIVATE_DIRECTORY --credential-file ABS_WRITER_FILE --id RESOURCE_ID --expected-revision GRAPH_SHA256 --operation-id KEY
@@ -47,6 +52,13 @@ const deviceHelp = `Device library (no Starry cloud login):
 Install requires a held durable receipt and the paired Host's current bound official
 account context in STARRY_DEVICE_OFFICIAL_CONTEXT. It does not acquire a new copy.
 After an unknown outcome, retry with the exact same operation ID and parameters.
+Personal backups are unencrypted and cover the fixed graph and its media only.
+Run backup-verify before repair or restore to see if the archive fits both Host
+size limits: 130 MiB per request (ZIP), 128 MiB of content (manifest and blobs).
+Offline verification allows up to 512 MiB of distinct blobs, plus manifest and
+ZIP overhead. Passing offline verification or fitting the limits does not check
+the target library, its authorization, or available space.
+Restore creates local content; source declarations remain unverified.
 Pair reads the private edition invitation on macOS/Linux or uses explicit identity plus STARRY_DEVICE_TICKET, and creates a new private grant file. Other actions
 read that file or STARRY_DEVICE_GRANT. Manifest and blob write verified raw bytes.
 Host startup shares a detached service by default. Use --foreground for diagnostics.
@@ -62,6 +74,9 @@ func runDevice(ctx context.Context, args []string, out, stderr io.Writer) int {
 		return 0
 	}
 	action := args[0]
+	if action == "backup-verify" {
+		return verifyBackup(ctx, args[1:], out, stderr)
+	}
 	if action == "host-start" || action == "host-status" || action == "host-install" ||
 		action == "host-discover" || action == "host-stop" || action == "host-restart" || action == "host-upgrade" {
 		return runDeviceHost(ctx, args, out, stderr, os.Executable, detachedHost)
@@ -72,7 +87,7 @@ func runDevice(ctx context.Context, args []string, out, stderr io.Writer) int {
 	if action == "local-pair" || action == "local-renew" || action == "local-revoke" || action == "local-reference-authority" {
 		return runLocalPair(ctx, args, out, stderr)
 	}
-	if action != "pair" && action != "list" && action != "manifest" && action != "blob" && action != "install" && action != "import-draft" &&
+	if action != "pair" && action != "list" && action != "manifest" && action != "blob" && action != "backup-export" && action != "backup-repair" && action != "backup-restore" && action != "install" && action != "import-draft" &&
 		action != "source-graph" && action != "freeze" && action != "copy-to-draft" && action != "operation" && action != "operation-cancel" &&
 		action != "reference-register" && action != "reference-release" && action != "removal-preview" && action != "edition-remove" {
 		return report(stderr, errors.New("unknown device action"))
@@ -91,7 +106,13 @@ func runDevice(ctx context.Context, args []string, out, stderr io.Writer) int {
 	if action == "pair" {
 		f.StringVar(&invite, "invite-file", "", "")
 	}
-	var edition, hash, after string
+	var edition, hash, after, backup string
+	if action == "backup-repair" || action == "backup-restore" {
+		f.StringVar(&backup, "input", "", "")
+	}
+	if action == "backup-export" {
+		f.StringVar(&backup, "output", "", "")
+	}
 	var limit int
 	var install workspacehost.InstallIntent
 	var draft workspacehost.DraftIntent
@@ -115,7 +136,7 @@ func runDevice(ctx context.Context, args []string, out, stderr io.Writer) int {
 	if action == "freeze" {
 		f.StringVar(&fixed.Revision, "expected-revision", "", "")
 	}
-	if action == "freeze" || action == "copy-to-draft" || action == "operation" || action == "operation-cancel" {
+	if action == "freeze" || action == "copy-to-draft" || action == "operation" || action == "operation-cancel" || action == "backup-restore" || action == "backup-repair" {
 		f.StringVar(&fixed.OperationID, "operation-id", "", "")
 	}
 	if action == "import-draft" {
@@ -130,7 +151,7 @@ func runDevice(ctx context.Context, args []string, out, stderr io.Writer) int {
 		f.StringVar(&install.ResourceType, "type", "", "")
 		f.StringVar(&install.AccountID, "account", "", "")
 	}
-	if action == "manifest" || action == "blob" || action == "install" || action == "copy-to-draft" ||
+	if action == "manifest" || action == "blob" || action == "backup-export" || action == "backup-repair" || action == "backup-restore" || action == "install" || action == "copy-to-draft" ||
 		action == "reference-register" || action == "reference-release" || action == "removal-preview" || action == "edition-remove" {
 		f.StringVar(&edition, "edition", "", "")
 	}
@@ -143,6 +164,20 @@ func runDevice(ctx context.Context, args []string, out, stderr io.Writer) int {
 	}
 	if err := f.Parse(args[1:]); err != nil || f.NArg() != 0 {
 		return report(stderr, errors.New("invalid device options; do not pass credentials as arguments"))
+	}
+	var archive *os.File
+	var archiveSize int64
+	if action == "backup-repair" || action == "backup-restore" {
+		var err error
+		archive, archiveSize, err = openBackup(backup)
+		if err != nil {
+			return report(stderr, err)
+		}
+		defer archive.Close()
+		if archiveSize > workspacehost.MaxEditionRepairArchiveBytes {
+			return report(stderr, deviceFailure("backup_request_too_large", fmt.Sprintf(
+				"backup archive is %d bytes and exceeds the Host request limit of 130 MiB; use device backup-verify for offline verification", archiveSize)))
+		}
 	}
 	ticket := ""
 	if action == "pair" {
@@ -289,6 +324,45 @@ func runDevice(ctx context.Context, args []string, out, stderr io.Writer) int {
 			return report(stderr, err)
 		}
 		return reportDeviceJSON(out, stderr, result)
+	}
+	if action == "backup-repair" {
+		ready, err := c.Repair(ctx, grant, edition, fixed.OperationID, archive, archiveSize)
+		if err != nil {
+			return report(stderr, err)
+		}
+		if err = json.NewEncoder(out).Encode(ready); err != nil {
+			return report(stderr, errors.New("cannot write repaired edition status"))
+		}
+		return 0
+	}
+	if action == "backup-restore" {
+		result, err := c.Restore(ctx, grant, edition, fixed.OperationID, archive, archiveSize)
+		if err != nil {
+			return report(stderr, err)
+		}
+		return reportDeviceJSON(out, stderr, result)
+	}
+	if action == "backup-export" {
+		if err := privateNewPath(backup); err != nil {
+			return report(stderr, err)
+		}
+		export, err := c.BeginExport(ctx, grant, edition)
+		if err != nil {
+			return report(stderr, err)
+		}
+		s, err := exportBackup(ctx, backup, edition, func(ctx context.Context, h string) (io.ReadCloser, error) {
+			return c.OpenRead(ctx, grant, edition, h, export)
+		})
+		releaseContext, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		releaseErr := c.EndExport(releaseContext, grant, edition, export)
+		cancel()
+		if err != nil {
+			return report(stderr, err)
+		}
+		if releaseErr != nil {
+			return report(stderr, errors.New("complete backup published; source release unconfirmed and expires after inactivity"))
+		}
+		return writeBackupSummary(out, stderr, "exported", s)
 	}
 	if action == "list" {
 		page, err := c.List(ctx, grant, after, limit)
