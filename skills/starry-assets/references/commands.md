@@ -66,20 +66,14 @@ MCP 对应 assets_search/get_revision/get_package/list_revisions/list_lineage/di
 `asset acquire-plan` / MCP assets_plan_acquisition：
 
 ```json
-{"type":"skill","owner":"1000","slug":"behavior","revision":"12345678-1234-4234-8234-123456789abc","mode":"editable","strategy":"reuse"}
+{"type":"skill","owner":"1000","slug":"behavior","revision":"12345678-1234-4234-8234-123456789abc","mode":"durable","strategy":"reuse"}
 ```
 
-mode=read_only|editable，strategy=reuse|copy。selection 是根直接成员的准确 `type/owner/slug/revision` 地址数组；省略选全部，空数组选无成员，选中成员仍保留全部依赖。审读 plan_hash、新建、复用、冲突与 binding_updates。
+明确传 `mode: "durable"`；仅处理该修订完整固定依赖图。`strategy` 可选 reuse/copy。不接受 `selection` 或 `skillUpdate`，包括 null。审阅 plan_hash、固定清单、条款、新建/复用与冲突。
 
-`asset acquire` / MCP assets_acquire 将相同 revision 改名为 expectedRevision，加独立稳定 requestKey 和 planHash=返回的 plan_hash，保留全部模式/选择/策略。plan_changed 重新审读；结果未知查 `asset operation` action=`assets.<type>.acquire`。回读返回 resource_ids、reused_ids。复用只针对未修改同版资源，其他版本和本地修改保留。
+`asset acquire` / MCP assets_acquire 将相同 revision 改名为 expectedRevision，加稳定 requestKey 和 planHash=返回的 plan_hash，保留模式和策略。plan_changed 重新审读；结果未知查 `asset operation` action=`assets.<type>.acquire`。提交成功不等于本机已就绪；`asset delivery-fact` 只查询本账号交付历史，不重新发放内容。
 
-`asset update-source` / MCP assets_get_skill_update_source 输入 `{"id":"已有获取SkillUUID"}`，需 catalog.skill.read 与 assets.skill.read，从受保护谱系取得原获取 revision 与最新可读版本。比较两个固定包后，计划和提交均传：
-
-```json
-{"sourceSkillId":"旧SkillUUID","expectedVersion":4,"bindings":[{"id":"用户选定绑定UUID","expectedVersion":2}]}
-```
-
-以上作为 `skillUpdate` 字段。bindings 默认不选；显式空数组只获取新版。额外需 catalog.character.bindings.write。提交原子获取新版、替换选定绑定锚点，旧 Skill/其他角色保留；作者推荐随新版，用户覆盖保留。回读 updated_bindings 的旧/新 ID 和配置。
+`asset update-source` / MCP assets_get_skill_update_source 输入 `{"id":"已有获取SkillUUID"}`，需 catalog.skill.read 与 assets.skill.read，从受保护谱系取得原修订与最新可读版本。获取新版不修改旧 Skill 或角色绑定；另行审阅并执行绑定更新。
 
 ## 发布、策略与协作
 

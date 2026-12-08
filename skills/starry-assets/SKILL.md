@@ -13,11 +13,11 @@ description: Use Starry CLI for Skill and collection CRUD, character Skill bindi
 
 正式 owner 使用规范十进制主账号 UID 字符串；草稿、绑定、修订与文件引用各使用返回的 UUID。禁止把显示名称、媒体 hash 或草稿 ID 当作正式资源地址。
 
-先读当前对象及全部所需分页，再形成修改。保存/另存前 `resource edit-access`；使用前 `resource use-access`。只读获取不授予编辑或再发布。源策略收紧时重新检查依赖，禁止用导出/另存绕过限制。
+先读当前对象及全部所需分页，再形成修改。新的正式获取只接受显式 durable 和完整固定图，不授予再发布权。获取提交是账号库事实，不是设备安装；设备使用本机已安装且已核验的固定版。云端编辑与再次下载仍按对应接口检查权限。
 
 每个写意图使用稳定 requestKey，保持完整输入。版本冲突先重新读取并判断。结果未知时查询 `asset operation`（媒体用 `media operation`），保留原 key；不存在或过期不证明未提交。草稿写入、正式发布和通知处理分别回读确认；待审核不能声称公开。
 
-只更新用户选定的角色 Skill 绑定。先从受保护谱系解析真实来源，再固定比较新旧包，审读计划、使用相同 planHash 提交，回读 updated_bindings 和旧 Skill。保留用户覆盖配置，不把全部角色自动升级。
+从受保护谱系解析真实来源并比较新旧固定包。通用获取不能顺带更新角色 Skill 绑定。要切换绑定，请另用绑定管理命令，仅处理用户选定项，复核其版本、保留用户覆盖并回读；不自动升级全部角色。
 
 明确发布身份 owner 或获准 AI。preview 与 publish 保持全部内容选择，发布引用返回 previewId/snapshot。策略 confirmations 必须来源于用户明确选择。建议采纳同时检查 manage、publish 和署名权限。
 
