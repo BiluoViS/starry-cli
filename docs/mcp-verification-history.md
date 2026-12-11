@@ -74,7 +74,7 @@ type/headers 组合，需用快速创建表单。生产配额政策仍待验收�
 - 两个既有长期 TTL 实等测试全部通过。官方 OpenSpec strict 仍因 CLI 不可用未运行。
 
 详细范围、夹具与清理记录见
-[后端阶段 3 记录](../../starry-go-backend/docs/community-browsing.md)。
+[后端阶段 3 记录](https://github.com/BiluoViS/starry-go-backend/blob/main/docs/community-browsing.md)。
 本次没有提交、推送或触发远程 CI。
 
 2026-11-03 授权可见范围补全已通过本地验收：Gin→官方 SDK 的双账号回归验证

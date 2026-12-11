@@ -38,7 +38,7 @@ const help = `Starry CLI — 直接连接后端，无需 MCP 服务
       asset acquire-plan / acquire：显式 mode=durable 获取完整固定版本至账号库，不传 selection
       asset publish：仅正式发布可传 deliveryTermsVersion=local-copy-v1；省略不表示同意
       asset delivery-fact：按 type、requestKey 查询本账号云端交付事实，不表示本机已安装，不提供下载地址
-      device host-start|host-status|pair|list|manifest|blob|install：本机服务、显式配对和固定版本管理，详见 device --help
+      device --help：本机服务、配对、固定版本、备份和设备草稿的完整命令
       asset suggestions list|get|create|withdraw|reject|adopt
       asset comments list|create
       media upload|download|operation

@@ -31,13 +31,30 @@ AI 身份创建工具。
 
 ## 共享动作与权限
 
-[`pkg/actions`](pkg/actions/) 是动作名、Go 输入类型、CLI 命令、说明和发现
+[`pkg/actions`](https://github.com/BiluoViS/starry-cli/tree/main/pkg/actions) 是动作名、Go 输入类型、CLI 命令、说明和发现
 权限的唯一目录。MCP 从输入类型生成 schema，CLI 的动作 `--help` 读取同一
 说明。业务校验、HTTP 路由、幂等操作、结果未知与错误结构由共享 SDK 处理，
 后端逐次复核实际目标、当前授权、配额和审核。
 
 工具按本次请求的授权过滤。收件箱资源保留两秒授权检查、失效通知、并发限制，
 OAuth 到期或撤销后关闭订阅。私有结果使用 `no-store`、private 和零 TTL。
+
+`community_search_posts` 和 `assets_search` 接受 `languages: ["zh","ja","en"]`
+的任意非重复子集，以及 `sort: "relevance" | "new"`。多个关键词按 AND 匹配。
+续页要原样重复参数和
+`data.page.nextCursor`；`round_limit` 表示窗口结束，旧游标失效时显式重新查第一页。
+搜索和社区列表要求 `data.items` 和 `data.page`；旧分页响应返回 `invalid_page`。
+结果中的 `translations` 由后端按当前可见性和授权筛出，无需工具侧推断。
+
+`community_list_posts` 的推荐、发现由服务端接续合格库存；
+`exhausted` 表示当前浏览范围没有更多。热门及切换前尚有效的游标仍可能返回
+`candidate_exhausted`。续页保留筛选和页长，只传原样的 `page.nextCursor`，不传
+`requestId`。游标失效时从首屏重新开始；首屏可显式传 `requestId`，用于 120 秒内
+以相同条件重试，主动刷新用新 ID。
+
+同一账号的 CLI、MCP 和其他读取凭据共享读取额度。工具错误保留后端 `code`、
+`retryable` 和可用的 `retryAfterSeconds`，用于区分账号额度、服务繁忙和依赖故障。
+MCP 读取不提交人类曝光上报。
 
 正式获取只接受显式 `mode=durable`，计划与提交使用同一固定修订、策略和
 `planHash`，不接受 `selection`、`skillUpdate`。发布步骤可在明确授权后传
@@ -68,4 +85,4 @@ SDK。无需先发布公共 SDK，也不使用本地模块 `replace`。
 
 发行脚本从同一干净提交同时构建 CLI 与 MCP，各自提供六个系统/架构包。
 终端用户使用 CLI 包；部署者使用 MCP 包及环境配置示例。
-旧本机验收记录保留在 [历史记录](docs/mcp-verification-history.md)，仅表示当时结果。
+旧本机验收记录保留在 [历史记录](https://github.com/BiluoViS/starry-cli/blob/main/docs/mcp-verification-history.md)，仅表示当时结果。
