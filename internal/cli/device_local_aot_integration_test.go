@@ -44,6 +44,14 @@ func killHost(ctx context.Context, root string, results ...map[string]any) {
 	}
 }
 
+func killDiscoveredTestHost(installationRoot, workspace string) {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	if _, record, err := discoverLocalService(ctx, workspace); err == nil && record != nil {
+		killHost(ctx, installationRoot, map[string]any{"service_pid": float64(record.PID)})
+	}
+}
+
 // The real CLI and AOT Host run without cloud credentials in disposable roots.
 // Other executable files are inert native fixtures; this is lifecycle evidence,
 // not proof of a complete six-component public release.
@@ -63,6 +71,9 @@ func TestManagedLocalServiceAgainstAOT(t *testing.T) {
 	}
 	root := filepath.Join(temporary, "workspace")
 	if err := os.Mkdir(root, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(root, "runtime"), 0755); err != nil {
 		t.Fatal(err)
 	}
 	programs := []string{filepath.Join(temporary, "programs-a"), filepath.Join(temporary, "programs-b")}
