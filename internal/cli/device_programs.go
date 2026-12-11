@@ -250,8 +250,8 @@ func compatibleLibraryComponents(components map[string]any) bool {
 		return false
 	}
 	data, ok := components["data"].(map[string]any)
-	return ok && len(data) == 4 && componentVersion(data["workspace"], 1) && componentVersion(data["conversation"], 1) &&
-		componentVersion(data["authoring"], 2) && componentVersion(data["resource_envelope"], 1)
+	return ok && len(data) == 4 && componentVersion(data["workspace"], 1) && componentVersion(data["conversation"], 2) &&
+		componentVersion(data["authoring"], 4) && componentVersion(data["resource_envelope"], 1)
 }
 
 func componentVersion(value any, version int) bool {
