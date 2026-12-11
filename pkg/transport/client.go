@@ -3,11 +3,14 @@ package transport
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -15,6 +18,49 @@ import (
 const ProductionBackendURL = "https://api.dustarry.com"
 const ProductionPublicWebURL = "https://dustarry.com"
 const ProductionCASDirectUploadOrigin = "https://upload.dustarry.com"
+const ReadProtocolHeader = "X-Starry-Read-Protocol"
+const ReadProtocolGeneration = "1"
+
+func requiresReadProtocol(method, path string) bool {
+	switch method {
+	case http.MethodGet:
+		switch path {
+		case "/api/v1/community/posts", "/api/v1/community/search", "/api/v1/search/user",
+			"/api/v1/search/global", "/api/v1/assets", "/api/v1/reading/assets":
+			return true
+		}
+	case http.MethodPost:
+		return path == "/api/v1/community/exposures" || path == "/api/v1/assets/exposures"
+	}
+	return false
+}
+
+// DistributionRequestID accepts the same bounded alphabet as the read API.
+func DistributionRequestID(value string) bool {
+	if len(value) < 16 || len(value) > 64 {
+		return false
+	}
+	for _, c := range value {
+		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '-' || c == '_') {
+			return false
+		}
+	}
+	return true
+}
+
+func distributionRead(method, path string, q url.Values) bool {
+	if method != http.MethodGet {
+		return false
+	}
+	source, sort := q.Get("source"), q.Get("sort")
+	switch path {
+	case "/api/v1/community/posts":
+		return source == "" || source == "recommended" || source == "discover" || sort == "hot"
+	case "/api/v1/assets":
+		return sort == "hot" || sort == "recommended" || sort == "discover"
+	}
+	return false
+}
 
 type Config struct {
 	BackendURL            string
@@ -148,6 +194,27 @@ func (b *Client) Do(ctx context.Context, method, path, token, requestKey string,
 		}
 		reader = bytes.NewReader(data)
 	}
+	if requiresReadProtocol(method, parsed.Path) {
+		q, err := url.ParseQuery(parsed.RawQuery)
+		if err != nil {
+			return Response{}, NewAPIError(400, "invalid_input")
+		}
+		if distributionRead(method, parsed.Path, q) {
+			// Include any transport retries in one deadline below the replay TTL.
+			var cancel context.CancelFunc
+			ctx, cancel = context.WithTimeout(ctx, 90*time.Second)
+			defer cancel()
+			if !q.Has("cursor") && !q.Has("requestId") {
+				var id [16]byte
+				if _, err := rand.Read(id[:]); err != nil {
+					return Response{}, err
+				}
+				q.Set("requestId", hex.EncodeToString(id[:]))
+				parsed.RawQuery = q.Encode()
+				path = parsed.String()
+			}
+		}
+	}
 	req, err := http.NewRequestWithContext(ctx, method, b.base+path, reader)
 	if err != nil {
 		return Response{}, err
@@ -159,6 +226,9 @@ func (b *Client) Do(ctx context.Context, method, path, token, requestKey string,
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("Accept", "application/json")
+	if requiresReadProtocol(method, parsed.Path) {
+		req.Header.Set(ReadProtocolHeader, ReadProtocolGeneration)
+	}
 	if requestKey != "" {
 		req.Header.Set("Idempotency-Key", requestKey)
 	}
@@ -212,7 +282,11 @@ func (b *Client) send(req *http.Request) (Response, error) {
 	if len(data) > 4<<20 {
 		return Response{}, NewAPIError(resp.StatusCode, "response_too_large")
 	}
-	if err != nil || json.Unmarshal(data, &envelope) != nil {
+	if err != nil {
+		return Response{}, NewAPIError(503, "upstream_unavailable")
+	}
+	decoded := json.Unmarshal(data, &envelope) == nil
+	if !decoded && resp.StatusCode != http.StatusTooManyRequests && resp.StatusCode != http.StatusServiceUnavailable {
 		return Response{}, NewAPIError(503, "upstream_unavailable")
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 || !envelope.Success {
@@ -231,6 +305,11 @@ func (b *Client) send(req *http.Request) (Response, error) {
 				retryable = *envelope.Error.Retryable
 			}
 			retryAfter = envelope.Error.RetryAfterSeconds
+		}
+		if retryAfter == nil && retryable {
+			if seconds, err := strconv.Atoi(resp.Header.Get("Retry-After")); err == nil && seconds > 0 {
+				retryAfter = &seconds
+			}
 		}
 		return result, &APIError{Status: resp.StatusCode, Code: code, Message: message, Retryable: retryable, RetryAfterSeconds: retryAfter}
 	}
