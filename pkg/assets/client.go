@@ -14,12 +14,14 @@ import (
 )
 
 type SearchInput struct {
-	Type    string   `json:"type,omitempty" jsonschema:"character, worldbook, skill, collection or all; all returns only granted types"`
-	Keyword string   `json:"keyword,omitempty" jsonschema:"Optional metadata keyword, up to 128 Unicode scalars. Chinese segmented terms use AND. Results are updated_at descending then ID descending, not relevance ranking."`
-	Tags    []string `json:"tags,omitempty" jsonschema:"All required tags, at most ten"`
-	Author  string   `json:"author,omitempty" jsonschema:"Exact owner decimal UID string"`
-	Limit   *int     `json:"limit,omitempty" jsonschema:"1-20, default 10"`
-	Cursor  string   `json:"cursor,omitempty" jsonschema:"Repeat the same filters with this opaque cursor"`
+	Type      string   `json:"type,omitempty" jsonschema:"character, worldbook, skill, collection or all; all returns only granted types"`
+	Keyword   string   `json:"keyword,omitempty" jsonschema:"Optional metadata keyword, up to 128 Unicode scalars; literal terms use AND."`
+	Languages []string `json:"languages,omitempty" jsonschema:"Explicit content language filter: distinct zh, ja, en codes"`
+	Sort      string   `json:"sort,omitempty" jsonschema:"relevance (keyword default, up to 500) or new (publication order); omit for owned lists"`
+	Tags      []string `json:"tags,omitempty" jsonschema:"All required tags, at most ten"`
+	Author    string   `json:"author,omitempty" jsonschema:"Exact owner decimal UID string"`
+	Limit     *int     `json:"limit,omitempty" jsonschema:"1-20, default 10"`
+	Cursor    string   `json:"cursor,omitempty" jsonschema:"Repeat the same filters with this opaque cursor"`
 }
 
 type ResourceInput struct {
@@ -79,6 +81,16 @@ func SearchPath(in SearchInput) (string, error) {
 	}
 	if in.Type == "" {
 		in.Type = "all"
+	}
+	if err := transport.SearchLanguages(q, in.Languages, nil); err != nil {
+		return "", err
+	}
+	switch in.Sort {
+	case "":
+	case "relevance", "new":
+		q.Set("sort", in.Sort)
+	default:
+		return "", errors.New("sort must be relevance or new")
 	}
 	if in.Type != "all" && !IsResourceType(in.Type) || !transport.ValidText(in.Keyword, 128) || len(in.Tags) > 10 || (in.Author != "" && !transport.ValidUserID(in.Author)) {
 		return "", errors.New("invalid search arguments")
@@ -242,5 +254,9 @@ func Call(ctx context.Context, client *transport.Client, token, name string, dat
 	if err != nil {
 		return nil, err
 	}
-	return transport.ReadingResult(client.Request(ctx, "GET", path, token, nil))
+	result, err := client.Request(ctx, "GET", path, token, nil)
+	if name == "assets_search" {
+		return transport.PagedReadingResult(result, err)
+	}
+	return transport.ReadingResult(result, err)
 }

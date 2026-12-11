@@ -24,6 +24,10 @@ func TestResourceToolSchemasAndScopeRegistration(t *testing.T) {
 		if r.Header.Get("Authorization") != "Bearer delegate" {
 			t.Error("wrong credential")
 		}
+		if r.URL.Path == "/api/v1/reading/assets" && r.URL.Query().Get("keyword") == "old-wire" {
+			w.Write([]byte(`{"success":true,"data":{"items":[{"id":"4"}],"cursor":"old","hasMore":true}}`))
+			return
+		}
 		json.NewEncoder(w).Encode(map[string]any{"success": true, "data": map[string]any{"items": []any{}, "page": map[string]any{"hasMore": false, "nextCursor": "", "endReason": "complete"}}})
 	}))
 	defer upstream.Close()
@@ -63,6 +67,10 @@ func TestResourceToolSchemasAndScopeRegistration(t *testing.T) {
 	result, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "assets_search", Arguments: map[string]any{"type": "character", "keyword": "龙城"}})
 	if err != nil || result.IsError {
 		t.Fatal("protocol call", result, err)
+	}
+	result, err = session.CallTool(ctx, &mcp.CallToolParams{Name: "assets_search", Arguments: map[string]any{"type": "character", "keyword": "old-wire"}})
+	if err != nil || !result.IsError {
+		t.Fatal("catalog search accepted a retired page", result, err)
 	}
 	result, err = session.CallTool(ctx, &mcp.CallToolParams{Name: "assets_list_lineage", Arguments: map[string]any{"type": "character", "owner": "1000", "slug": "dragon", "limit": 2}})
 	if err != nil || result.IsError {

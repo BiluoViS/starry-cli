@@ -52,7 +52,7 @@ func TestMixedReadPagePreservesServerOrderAndCursorFailure(t *testing.T) {
 			w.Write([]byte(`{"success":false,"error":{"code":"cursor_expired","retryable":false}}`))
 			return
 		}
-		w.Write([]byte(`{"success":true,"data":{"items":[{"kind":"article","id":"2"},{"kind":"dynamic","id":"9007199254740993"}],"page":{"hasMore":true,"nextCursor":"exact-next"}}}`))
+		w.Write([]byte(`{"success":true,"data":{"items":[{"kind":"article","id":"2"},{"kind":"dynamic","id":"9007199254740993"}],"page":{"hasMore":true,"nextCursor":"exact-next","endReason":null}}}`))
 	}))
 	defer server.Close()
 	client, err := NewClient(Config{BackendURL: server.URL})
@@ -64,12 +64,62 @@ func TestMixedReadPagePreservesServerOrderAndCursorFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 	raw, err := json.Marshal(page)
-	want := `{"data":{"items":[{"id":"2","kind":"article"},{"id":"9007199254740993","kind":"dynamic"}],"page":{"hasMore":true,"nextCursor":"exact-next"}}}`
+	want := `{"data":{"items":[{"id":"2","kind":"article"},{"id":"9007199254740993","kind":"dynamic"}],"page":{"hasMore":true,"nextCursor":"exact-next","endReason":null}}}`
 	var gotValue, wantValue any
 	if err != nil || json.Unmarshal(raw, &gotValue) != nil || json.Unmarshal([]byte(want), &wantValue) != nil || !reflect.DeepEqual(gotValue, wantValue) {
 		t.Fatalf("mixed page/order/precision changed: %s %v", raw, err)
 	}
 	if _, err := client.Call(context.Background(), "delegate", "community_list_posts", json.RawMessage(`{"cursor":"old"}`)); err == nil {
 		t.Fatal("expired cursor became a fresh successful page")
+	}
+}
+
+func TestRecommendationTerminalReadAcceptsCurrentAndLegacyReasons(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("source") != "recommended" || r.URL.Query().Get("cursor") == "" {
+			t.Errorf("expected a recommended continuation, got %s", r.URL)
+		}
+		cursor := r.URL.Query().Get("cursor")
+		reason, next := "exhausted", ""
+		if cursor == "legacy" || cursor == "broken" {
+			reason = "candidate_exhausted"
+		}
+		if cursor == "broken" {
+			next = "unexpected"
+		}
+		if err := json.NewEncoder(w).Encode(map[string]any{"success": true, "data": map[string]any{
+			"items": []any{}, "ranking": map[string]any{"consistency": "candidate_version"},
+			"page": map[string]any{"hasMore": false, "nextCursor": next, "endReason": reason},
+		}}); err != nil {
+			t.Error(err)
+		}
+	}))
+	defer server.Close()
+	client, err := NewClient(Config{BackendURL: server.URL})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ cursor, reason string }{{"last", "exhausted"}, {"legacy", "candidate_exhausted"}} {
+		page, err := client.Call(context.Background(), "delegate", "community_list_posts",
+			json.RawMessage(`{"source":"recommended","cursor":"`+tc.cursor+`"}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, ok := page["data"].(json.RawMessage)
+		var terminal struct {
+			Page struct {
+				HasMore    bool   `json:"hasMore"`
+				EndReason  string `json:"endReason"`
+				NextCursor string `json:"nextCursor"`
+			} `json:"page"`
+		}
+		if !ok || json.Unmarshal(raw, &terminal) != nil || terminal.Page.HasMore ||
+			terminal.Page.EndReason != tc.reason || terminal.Page.NextCursor != "" {
+			t.Fatalf("terminal page changed: %s", raw)
+		}
+	}
+	if _, err := client.Call(context.Background(), "delegate", "community_list_posts",
+		json.RawMessage(`{"source":"recommended","cursor":"broken"}`)); err == nil {
+		t.Fatal("accepted a terminal page with a continuation cursor")
 	}
 }
