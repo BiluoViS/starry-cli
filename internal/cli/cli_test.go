@@ -40,7 +40,7 @@ func TestCLIDirectExchangeReadPublishAndUnknown(t *testing.T) {
 			w.Write([]byte(`{"success":true,"data":{"action":"dynamic.create","entityId":"9007199254740993"}}`))
 			return
 		}
-		w.Write([]byte(`{"success":true,"data":{"items":[{"id":"9007199254740993"}]}}`))
+		w.Write([]byte(`{"success":true,"data":{"items":[{"id":"9007199254740993"}],"page":{"hasMore":false,"nextCursor":"","endReason":"exhausted"}}}`))
 	}))
 	defer server.Close()
 	t.Setenv("STARRY_BACKEND_URL", server.URL)

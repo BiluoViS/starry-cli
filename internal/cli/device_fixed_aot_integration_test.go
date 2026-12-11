@@ -1,8 +1,10 @@
 package cli
 
 import (
+	"archive/zip"
 	"context"
 	"encoding/json"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -29,7 +31,9 @@ func TestFixedContentCLIBackupRestoreAgainstAOT(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		cli = filepath.Join(distribution, "components", inventory.Release, "bin", programName("starry-cli"))
+		if cli == "" {
+			cli = filepath.Join(distribution, "components", inventory.Release, "bin", programName("starry-cli"))
+		}
 		t.Logf("validated complete distribution: %s; %d files", packageDigest, len(inventory.Files))
 	} else if filepath.IsAbs(host) && filepath.IsAbs(cli) {
 		packageSource, packageDigest = testNativePackage(t, host)
@@ -67,6 +71,30 @@ func TestFixedContentCLIBackupRestoreAgainstAOT(t *testing.T) {
 	roots := []string{filepath.Join(temporary, "source"), filepath.Join(temporary, "restored")}
 	credentials := []string{filepath.Join(temporary, "source-client.json"), filepath.Join(temporary, "target-client.json")}
 	live := map[string]*map[string]any{}
+	requireString := func(receipt map[string]any, key string) string {
+		t.Helper()
+		value, ok := receipt[key].(string)
+		if !ok || value == "" {
+			t.Fatalf("expected nonempty %s in receipt: %v", key, receipt)
+		}
+		return value
+	}
+	requireRows := func(receipt map[string]any, key string) []any {
+		t.Helper()
+		value, ok := receipt[key].([]any)
+		if !ok {
+			t.Fatalf("expected %s array in receipt: %v", key, receipt)
+		}
+		return value
+	}
+	requireResult := func(receipt map[string]any) map[string]any {
+		t.Helper()
+		value, ok := receipt["result"].(map[string]any)
+		if !ok {
+			t.Fatalf("missing operation result: %v", receipt)
+		}
+		return value
+	}
 	start := func(root, editionTicket string) func() {
 		t.Helper()
 		if err := os.MkdirAll(root, 0700); err != nil {
@@ -76,7 +104,9 @@ func TestFixedContentCLIBackupRestoreAgainstAOT(t *testing.T) {
 		if editionTicket != "" {
 			args = append(args, "--edition-pairing-file", editionTicket)
 		}
-		started := run(args...)
+		var started map[string]any
+		t.Cleanup(func() { killDiscoveredTestHost(temporary, root) })
+		started = run(args...)
 		live[root] = &started
 		credential := credentials[0]
 		if root == roots[1] {
@@ -181,8 +211,9 @@ func TestFixedContentCLIBackupRestoreAgainstAOT(t *testing.T) {
 	if copy["id"] == nil || copy["id"] == other["id"] {
 		t.Fatal("explicit copies share draft identity")
 	}
-	copiedGraph := local(1, "source-graph", "--id", copy["id"].(string))
-	b := local(1, "freeze", "--id", copy["id"].(string), "--expected-revision", copiedGraph["revision"].(string), "--operation-id", "freeze-B")
+	copyID := requireString(copy, "id")
+	copiedGraph := local(1, "source-graph", "--id", copyID)
+	b := local(1, "freeze", "--id", copyID, "--expected-revision", requireString(copiedGraph, "revision"), "--operation-id", "freeze-B")
 	if b["edition_id"] == restoredID || b["origin"] != "local" {
 		t.Fatal("copied B did not acquire an independent content identity")
 	}
@@ -213,7 +244,7 @@ func TestFixedContentCLIBackupRestoreAgainstAOT(t *testing.T) {
 		}
 	}
 	preview := local(1, "removal-preview", "--edition", restoredID)
-	if preview["external_references"] != "unconfirmed" || len(preview["references"].([]any)) != 3 {
+	if preview["external_references"] != "unconfirmed" || len(requireRows(preview, "references")) != 3 {
 		t.Fatal("cold restart lost copied drafts or external reference protection", preview)
 	}
 	replay := local(1, "backup-restore", "--edition", edition, "--input", archive, "--operation-id", "restore-A")
@@ -225,11 +256,11 @@ func TestFixedContentCLIBackupRestoreAgainstAOT(t *testing.T) {
 		t.Fatal("restore operation status was lost")
 	}
 	if cancelled := local(1, "operation-cancel", "--operation-id", "restore-A"); cancelled["state"] != "committed" ||
-		cancelled["result"].(map[string]any)["edition_id"] != restoredID {
+		requireResult(cancelled)["edition_id"] != restoredID {
 		t.Fatal("cancelling a committed restore changed its receipt")
 	}
 	if cancelled := local(1, "operation-cancel", "--operation-id", "copy-A"); cancelled["state"] != "committed" ||
-		cancelled["result"].(map[string]any)["id"] != copy["id"] {
+		requireResult(cancelled)["id"] != copyID {
 		t.Fatal("cancelling a committed copy changed its draft")
 	}
 	if missing := local(1, "operation-cancel", "--operation-id", "never-started"); missing["state"] != "not_found" {
@@ -238,9 +269,10 @@ func TestFixedContentCLIBackupRestoreAgainstAOT(t *testing.T) {
 	secondArchive := filepath.Join(temporary, "restored.zip")
 	local(1, "backup-export", "--edition", restoredID, "--output", secondArchive)
 	run("backup-verify", "--edition", restoredID, "--input", secondArchive)
+	checkRestoredArchiveContent(t, secondArchive)
 	local(1, "backup-repair", "--edition", restoredID, "--input", secondArchive, "--operation-id", "repair-restored")
 	if repaired := local(1, "operation", "--operation-id", "repair-restored"); repaired["state"] != "committed" ||
-		repaired["result"].(map[string]any)["edition_id"] != restoredID {
+		requireResult(repaired)["edition_id"] != restoredID {
 		t.Fatal("repair did not persist the original edition receipt", repaired)
 	}
 	if cancelled := local(1, "operation-cancel", "--operation-id", "repair-restored"); cancelled["state"] != "committed" {
@@ -253,21 +285,53 @@ func TestFixedContentCLIBackupRestoreAgainstAOT(t *testing.T) {
 	}
 	local(1, "reference-release", "--edition", restoredID, "--client-key", "dsh-fixture", "--reference-key", "offline-session")
 	preview = local(1, "removal-preview", "--edition", restoredID)
-	if len(preview["references"].([]any)) != 2 || preview["busy"] != false {
+	if len(requireRows(preview, "references")) != 2 || preview["busy"] != false {
 		t.Fatal("reference release changed independent draft protection", preview)
 	}
-	removed := local(1, "edition-remove", "--edition", restoredID, "--expected-revision", preview["revision"].(string),
+	removed := local(1, "edition-remove", "--edition", restoredID, "--expected-revision", requireString(preview, "revision"),
 		"--operation-id", "remove-reviewed", "--force-unbind", "--acknowledge-external-unknown")
-	if removed["removed"] != true || len(removed["affected_references"].([]any)) != 2 {
+	if removed["removed"] != true || len(requireRows(removed, "affected_references")) != 2 {
 		t.Fatal("removal did not report reviewed draft impact", removed)
 	}
-	repeated := local(1, "edition-remove", "--edition", restoredID, "--expected-revision", preview["revision"].(string),
+	repeated := local(1, "edition-remove", "--edition", restoredID, "--expected-revision", requireString(preview, "revision"),
 		"--operation-id", "remove-reviewed", "--force-unbind", "--acknowledge-external-unknown")
 	if repeated["edition_id"] != removed["edition_id"] || repeated["removed"] != true {
 		t.Fatal("removal response loss changed its result")
 	}
-	if graph := local(1, "source-graph", "--id", copy["id"].(string)); graph["revision"] != copiedGraph["revision"] {
+	if graph := local(1, "source-graph", "--id", copyID); graph["revision"] != copiedGraph["revision"] {
 		t.Fatal("removal changed an independent copied draft")
 	}
 	run("backup-verify", "--edition", restoredID, "--input", secondArchive)
+}
+
+func checkRestoredArchiveContent(t *testing.T, name string) {
+	t.Helper()
+	archive, err := zip.OpenReader(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer archive.Close()
+	want := map[string]bool{"Exact A": false, "Original lore A.": false}
+	for _, item := range archive.File {
+		if !strings.HasPrefix(item.Name, "blobs/") || item.UncompressedSize64 > 1<<20 {
+			continue
+		}
+		blob, err := item.Open()
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, err := io.ReadAll(blob)
+		blob.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for text, found := range want {
+			want[text] = found || strings.Contains(string(raw), text)
+		}
+	}
+	for text, found := range want {
+		if !found {
+			t.Fatalf("restored archive lost fixture content %q", text)
+		}
+	}
 }

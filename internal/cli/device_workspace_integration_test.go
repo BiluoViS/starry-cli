@@ -55,7 +55,7 @@ func TestDeviceCLIInstallAgainstDartWorkspace(t *testing.T) {
 	}
 }
 
-func TestDeviceCLIRepairsDartBackupOffline(t *testing.T) {
+func TestDeviceCLIRepairsDartBackupUsingAdminHost(t *testing.T) {
 	if os.Getenv("STARRY_DEVICE_WORKSPACE_TEST") != "isolated-fixture-v1" {
 		t.Skip("started by the isolated Dart Workspace fixture")
 	}
@@ -68,7 +68,7 @@ func TestDeviceCLIRepairsDartBackupOffline(t *testing.T) {
 	}
 	var out, logs bytes.Buffer
 	if code := runDevice(context.Background(), args, &out, &logs); code != 0 {
-		t.Fatalf("offline backup repair failed: exit %d, %s", code, logs.String())
+		t.Fatalf("administrative Host backup repair failed: exit %d, %s", code, logs.String())
 	}
 	var result struct {
 		Edition string `json:"edition_id"`

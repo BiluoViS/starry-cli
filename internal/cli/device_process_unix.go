@@ -39,6 +39,9 @@ func localProcessImage(ctx context.Context, pid int) (string, string, bool, erro
 		raw, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/stat")
 		boot, bootErr := os.ReadFile("/proc/sys/kernel/random/boot_id")
 		status, statusErr := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/status")
+		if os.IsNotExist(err) || os.IsNotExist(statusErr) {
+			return "", "", false, nil
+		}
 		fields := strings.Fields(string(raw)[strings.LastIndex(string(raw), ")")+1:])
 		if err != nil || bootErr != nil || statusErr != nil || len(fields) <= 19 {
 			return "", "", false, errors.New("cannot verify live Host start marker")
@@ -59,7 +62,7 @@ func localProcessImage(ctx context.Context, pid int) (string, string, bool, erro
 	}
 	probe, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(probe, "/bin/ps", "-p", strconv.Itoa(pid), "-o", "comm=")
+	cmd := exec.CommandContext(probe, "/bin/ps", "-p", strconv.Itoa(pid), "-o", "stat=", "-o", "comm=")
 	raw, err := cmd.Output()
 	if err != nil {
 		var exit *exec.ExitError
@@ -68,7 +71,18 @@ func localProcessImage(ctx context.Context, pid int) (string, string, bool, erro
 		}
 		return "", "", false, errors.New("cannot inspect Host process")
 	}
-	image := strings.TrimSpace(string(raw))
+	return parseUnixProcessImage(string(raw))
+}
+
+func parseUnixProcessImage(raw string) (string, string, bool, error) {
+	state, image, found := strings.Cut(strings.TrimSpace(raw), " ")
+	if !found || state == "" {
+		return "", "", false, errors.New("cannot inspect Host process state")
+	}
+	if state[0] == 'Z' || state[0] == 'X' {
+		return "", "", false, nil
+	}
+	image = strings.TrimSpace(image)
 	if !filepath.IsAbs(image) {
 		return "", "", false, errors.New("Host process has no verifiable executable path")
 	}

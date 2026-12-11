@@ -11,6 +11,58 @@ import (
 	"time"
 )
 
+func TestDistributionProtocolAndRequestIdentity(t *testing.T) {
+	type received struct{ protocol, requestID, cursor string }
+	wire := make(chan received, 8)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		wire <- received{r.Header.Get(ReadProtocolHeader), q.Get("requestId"), q.Get("cursor")}
+		w.Write([]byte(`{"success":true,"data":{}}`))
+	}))
+	defer server.Close()
+	client, err := NewClient(Config{BackendURL: server.URL})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const explicit = "retry_the_first_page"
+	var requests []received
+	for _, path := range []string{
+		"/api/v1/community/posts?source=recommended",
+		"/api/v1/community/posts?source=recommended",
+		"/api/v1/assets?sort=discover",
+		"/api/v1/assets?sort=discover&requestId=" + explicit,
+		"/api/v1/assets?sort=discover&requestId=" + explicit,
+		"/api/v1/community/posts?source=recommended&cursor=next",
+		"/api/v1/community/posts?source=following",
+		"/api/v1/community/posts/dynamic/1",
+	} {
+		if _, err := client.Request(t.Context(), http.MethodGet, path, "token", nil); err != nil {
+			t.Fatal(path, err)
+		}
+		requests = append(requests, <-wire)
+	}
+	for i, request := range requests {
+		want := ReadProtocolGeneration
+		if i == 7 {
+			want = ""
+		}
+		if request.protocol != want {
+			t.Fatalf("request %d: protocol %q", i, request.protocol)
+		}
+	}
+	for _, request := range requests[:3] {
+		if !DistributionRequestID(request.requestID) {
+			t.Fatal("missing or invalid automatic requestId")
+		}
+	}
+	if requests[0].requestID == requests[1].requestID ||
+		requests[3].requestID != explicit || requests[4].requestID != explicit ||
+		requests[5].requestID != "" || requests[5].cursor != "next" ||
+		requests[6].requestID != "" || requests[7].requestID != "" {
+		t.Fatalf("unexpected request identities: %+v", requests)
+	}
+}
+
 func TestTransportCreatedMetadataAndBoundaries(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
@@ -56,6 +108,36 @@ func TestTransportCreatedMetadataAndBoundaries(t *testing.T) {
 	}
 	if _, err := client.Request(ctx, "POST", "/api/v1/created", "token", strings.Repeat("x", 64<<10)); err == nil {
 		t.Fatal("oversized request accepted")
+	}
+}
+
+func TestReadLimitReasonAndRetrySurviveTransport(t *testing.T) {
+	for _, test := range []struct {
+		name, body, code string
+		status           int
+	}{
+		{"account", `{"success":false,"error":{"code":"read_request_rate","retryable":true}}`, "read_request_rate", 429},
+		{"service", `{"success":false,"error":{"code":"read_service_busy","retryable":true}}`, "read_service_busy", 503},
+		{"proxy", `<html>unavailable</html>`, "upstream_unavailable", 503},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Retry-After", "4")
+				w.WriteHeader(test.status)
+				w.Write([]byte(test.body))
+			}))
+			defer server.Close()
+			client, err := NewClient(Config{BackendURL: server.URL})
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, err = client.Request(t.Context(), http.MethodGet, "/api/v1/community/search", "token", nil)
+			var api *APIError
+			if !errors.As(err, &api) || api.Status != test.status || api.Code != test.code ||
+				!api.Retryable || api.RetryAfterSeconds == nil || *api.RetryAfterSeconds != 4 {
+				t.Fatalf("lost read failure or retry delay: %+v", api)
+			}
+		})
 	}
 }
 

@@ -173,7 +173,10 @@ func WriteStream(ctx context.Context, w io.Writer, edition string, open Open) (S
 // Verify reads in place, never extracting entries or trusting archive filenames
 // as local paths. The expected edition must come from outside this archive.
 func Verify(ctx context.Context, input io.ReaderAt, size int64, edition string) (Summary, error) {
-	if !digest.MatchString(edition) || size < 22 || size > MaxArchiveBytes {
+	if size > MaxArchiveBytes {
+		return Summary{}, offlineSizeLimit
+	}
+	if !digest.MatchString(edition) || size < 22 {
 		return Summary{}, invalid
 	}
 	var end [22]byte

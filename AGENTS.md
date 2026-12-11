@@ -8,6 +8,8 @@
 MCP 的协议、逐请求认证、授权工具过滤和订阅仅在 `internal/gateway`。
 两个入口只调用后端 HTTP API；不得导入后端包或访问数据库。
 本机设备、文件和 Host 操作只留在 CLI，不对远端 MCP 暴露。
+`pkg/workspacehost` 维护 CLI 与本机 Host 的 HTTP 契约，
+`internal/editionbackup` 负责固定版本备份格式和离线校验。
 CLI 不读取或要求 MCP exchange secret。MCP 不记录 API Key、服务密钥或代理 JWT。
 后端仍是目标对象、实时授权、配额、审核和持久操作语义的权威。
 构建使用 `GOWORK=off`，不添加同级模块 `replace`，不再依赖旧独立 MCP 仓库。

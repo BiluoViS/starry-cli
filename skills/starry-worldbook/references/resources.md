@@ -71,13 +71,15 @@ MCP 对应 assets_search/get_revision/get_package/list_revisions/list_lineage/di
 
 明确传 `mode: "durable"`；仅处理该修订完整固定依赖图。`strategy` 可选 reuse/copy。不接受 `selection` 或 `skillUpdate`，包括 null。审阅 plan_hash、固定清单、条款、新建/复用与冲突。
 
-`asset acquire` / MCP assets_acquire 将相同 revision 改名为 expectedRevision，加稳定 requestKey 和 planHash=返回的 plan_hash，保留模式和策略。plan_changed 重新审读；结果未知查 `asset operation` action=`assets.<type>.acquire`。提交成功不等于本机已就绪；`asset delivery-fact` 只查询本账号交付历史，不重新发放内容。
+`asset acquire` / MCP assets_acquire 将相同 revision 改名为 expectedRevision，加稳定 requestKey 和 planHash=返回的 plan_hash，保留模式和策略。plan_changed 重新审读；结果未知查 `asset operation` action=`assets.<type>.acquire`。提交成功不等于本机已就绪。
 
-`asset update-source` / MCP assets_get_skill_update_source 输入 `{"id":"已有获取SkillUUID"}`，需 catalog.skill.read 与 assets.skill.read，从受保护谱系取得原修订与最新可读版本。获取新版不修改旧 Skill 或角色绑定；另行审阅并执行绑定更新。
+`asset delivery-fact` / MCP assets_get_delivery_fact 输入 `{"type":"skill","requestKey":"原获取请求键"}`，需 `catalog.<type>.read`。只查询本账号六字段交付事实，不重新发放内容，也不能证明本机已安装。
+
+`asset update-source` / MCP assets_get_skill_update_source 输入 `{"id":"已有获取SkillUUID"}`，需 catalog.skill.read 与 assets.skill.read，从受保护谱系取得原修订与最新可读版本。获取新版后，先用 `character skills list` 读取目标角色的绑定和版本，再通过 `character skills update` 更新选定绑定并回读；获取本身不修改旧 Skill 或绑定。
 
 ## 发布、策略与协作
 
-`asset preview` 输入 type/draftId/slug/publishAs/requestKey；ai 再给已批准 aiIdentityId。首次可选 visibility 与 packageAccessPolicy。检查 `data.result.snapshot`；`asset publish` 保留全部选择，加 previewId=预览 operationId、snapshot 和独立发布 requestKey。后续普通发布保留既有策略。发布需 assets.<type>.publish 和独立 assets.publish.as_owner|as_ai。
+`asset preview` 输入 type/draftId/slug/publishAs/requestKey；ai 再给已批准 aiIdentityId。首次可选 visibility 与 packageAccessPolicy，省略包权限采用 `public_basic`。检查 `data.result.snapshot`；`asset publish` 保留全部选择，加 previewId=预览 operationId、snapshot 和独立发布 requestKey。明确获准时仅正式发布可加 `deliveryTermsVersion: "local-copy-v1"`。后续普通发布保留既有策略。发布需 assets.<type>.publish 和独立 assets.publish.as_owner|as_ai。
 
 `asset policy` 输入 type/slug/requestKey/ifMatch=当前 policy_N、patch={visibility?,derivative_policy?,package_access_policy?,confirmations?}。confirmations 仅取用户明确批准项，需 `.policy.manage`。
 

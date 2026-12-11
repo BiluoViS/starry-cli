@@ -165,6 +165,9 @@ func runDevice(ctx context.Context, args []string, out, stderr io.Writer) int {
 	if err := f.Parse(args[1:]); err != nil || f.NArg() != 0 {
 		return report(stderr, errors.New("invalid device options; do not pass credentials as arguments"))
 	}
+	if (action == "backup-export" || action == "backup-repair" || action == "backup-restore") && !validDigest(edition) {
+		return report(stderr, errors.New("backup requires --edition with the expected SHA-256 edition ID"))
+	}
 	var archive *os.File
 	var archiveSize int64
 	if action == "backup-repair" || action == "backup-restore" {
@@ -181,13 +184,13 @@ func runDevice(ctx context.Context, args []string, out, stderr io.Writer) int {
 	}
 	ticket := ""
 	if action == "pair" {
+		if err := privateNewPath(*file); err != nil {
+			return report(stderr, err)
+		}
 		ticket = os.Getenv("STARRY_DEVICE_TICKET")
 		if invite != "" {
 			if cfg != (workspacehost.Config{}) || ticket != "" {
 				return report(stderr, errors.New("do not mix a pairing invitation with other identity or ticket inputs"))
-			}
-			if err := privateNewPath(*file); err != nil {
-				return report(stderr, err)
 			}
 			var err error
 			cfg, ticket, err = readEditionInvitation(invite)
@@ -230,9 +233,12 @@ func runDevice(ctx context.Context, args []string, out, stderr io.Writer) int {
 			pair = c.PairEditionReader
 		}
 		grant, err := pair(ctx, ticket)
+		written := false
 		if err == nil {
-			if _, err = w.WriteString(grant); err != nil {
-				err = errors.New("cannot write private grant")
+			n, writeErr := w.WriteString(grant)
+			written = n == len(grant)
+			if writeErr != nil || !written {
+				err = errors.New("cannot write private grant; request a fresh pairing ticket before retrying")
 			}
 		}
 		made, statErr := w.Stat()
@@ -241,9 +247,9 @@ func runDevice(ctx context.Context, args []string, out, stderr io.Writer) int {
 			err = errors.New("cannot close private grant")
 		}
 		if err != nil {
-			// Keep a possibly successful write when the close outcome is unknown,
-			// but do not leave an empty grant after a rejected exchange.
-			if grant == "" && statErr == nil {
+			// A known incomplete credential is unusable; keep a complete
+			// write when only its close outcome is unknown.
+			if !written && statErr == nil {
 				if current, currentErr := os.Lstat(*file); currentErr == nil && os.SameFile(made, current) {
 					_ = os.Remove(*file)
 				}
@@ -362,7 +368,7 @@ func runDevice(ctx context.Context, args []string, out, stderr io.Writer) int {
 		if releaseErr != nil {
 			return report(stderr, errors.New("complete backup published; source release unconfirmed and expires after inactivity"))
 		}
-		return writeBackupSummary(out, stderr, "exported", s)
+		return reportDeviceJSON(out, stderr, s)
 	}
 	if action == "list" {
 		page, err := c.List(ctx, grant, after, limit)
@@ -400,25 +406,29 @@ func runDevice(ctx context.Context, args []string, out, stderr io.Writer) int {
 }
 
 func readEditionInvitation(p string) (workspacehost.Config, string, error) {
-	var cfg workspacehost.Config
+	invitation, err := loadEditionInvitation(p)
+	return invitation.Config(), invitation.Ticket, err
+}
+
+func loadEditionInvitation(p string) (workspacehost.ReaderInvitation, error) {
+	var invitation workspacehost.ReaderInvitation
 	bad := errors.New("invalid or unprotected device edition invitation")
 	if !filepath.IsAbs(p) || filepath.Clean(p) != p || !plainPath(p) || !safeHostTree(p) {
-		return cfg, "", bad
+		return invitation, bad
 	}
 	st, err := os.Lstat(p)
 	if err != nil || !st.Mode().IsRegular() || st.Mode().Perm()&0077 != 0 {
-		return cfg, "", bad
+		return invitation, bad
 	}
 	raw, err := smallRegular(p, 16<<10)
 	if err != nil {
-		return cfg, "", bad
+		return invitation, bad
 	}
-	var invitation workspacehost.ReaderInvitation
 	if transport.DecodeInput(raw, &invitation) != nil || invitation.Ticket == "" {
-		return cfg, "", bad
+		return workspacehost.ReaderInvitation{}, bad
 	}
 	if root := invitation.Connection.WorkspaceRoot; !filepath.IsAbs(root) || filepath.Clean(root) != root {
-		return cfg, "", bad
+		return workspacehost.ReaderInvitation{}, bad
 	}
-	return invitation.Config(), invitation.Ticket, nil
+	return invitation, nil
 }

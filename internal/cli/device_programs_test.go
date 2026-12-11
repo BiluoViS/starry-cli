@@ -14,7 +14,30 @@ func testLibraryComponents() map[string]any {
 	return map[string]any{
 		"release": "test",
 		"service": map[string]any{"protocol": "starry-workspace", "version": 1},
-		"data":    map[string]any{"workspace": 1, "conversation": 1, "authoring": 2, "resource_envelope": 1},
+		"data":    map[string]any{"workspace": 1, "conversation": 2, "authoring": 4, "resource_envelope": 1},
+	}
+}
+
+func TestLibraryComponentsRequireFinalAuthoringFormat(t *testing.T) {
+	if !compatibleLibraryComponents(testLibraryComponents()) {
+		t.Fatal("final authoring format rejected")
+	}
+	for _, version := range []any{2, 3, 5, nil, "4", 4.5} {
+		components := testLibraryComponents()
+		components["data"].(map[string]any)["authoring"] = version
+		if compatibleLibraryComponents(components) {
+			t.Fatalf("unsupported authoring format accepted: %v", version)
+		}
+	}
+}
+
+func TestLibraryComponentsRequireCurrentConversationStorage(t *testing.T) {
+	for _, version := range []any{1, 3, nil, "2", 2.5} {
+		components := testLibraryComponents()
+		components["data"].(map[string]any)["conversation"] = version
+		if compatibleLibraryComponents(components) {
+			t.Fatalf("unsupported conversation storage accepted: %v", version)
+		}
 	}
 }
 

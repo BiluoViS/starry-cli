@@ -113,7 +113,10 @@ func Collaboration(ctx context.Context, client *transport.Client, token, name st
 			return nil, errors.New("invalid acquisition plan")
 		}
 		body := map[string]any{"owner": in.Owner, "slug": in.Slug, "expectedRevision": in.Revision,
-			"mode": in.Mode, "strategy": in.Strategy}
+			"mode": in.Mode}
+		if in.Strategy != "" {
+			body["strategy"] = in.Strategy
+		}
 		return transport.ReadingResult(client.Request(ctx, "POST", "/api/v1/authoring/assets/"+in.Type+"/acquisition-plan", token, body))
 	}
 	if name == "assets_acquire" {

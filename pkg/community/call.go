@@ -4,11 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
+	"strings"
+
 	"github.com/allenvissong-source/starry-cli/pkg/assets"
 	"github.com/allenvissong-source/starry-cli/pkg/catalog"
 	"github.com/allenvissong-source/starry-cli/pkg/transport"
-	"slices"
-	"strings"
 )
 
 // DecodeInput 不允许未知字段、第二个 JSON 或精度损失。
@@ -104,6 +105,9 @@ func (b *Client) Call(ctx context.Context, token, name string, data json.RawMess
 		return nil, err
 	}
 	result, err := b.Request(ctx, "GET", path, token, nil)
+	if name == "community_list_posts" || name == "community_search_posts" {
+		return transport.PagedReadingResult(result, err)
+	}
 	if err != nil {
 		return nil, err
 	}

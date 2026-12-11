@@ -63,21 +63,53 @@ func ValidText(value string, maximum int) bool {
 }
 
 func ReadingResult(raw json.RawMessage, err error) (map[string]any, error) {
+	return readingResult(raw, err, false)
+}
+
+// PagedReadingResult requires the V1 envelope for reads that always paginate.
+func PagedReadingResult(raw json.RawMessage, err error) (map[string]any, error) {
+	return readingResult(raw, err, true)
+}
+
+func readingResult(raw json.RawMessage, err error, paged bool) (map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
 	var value struct {
-		Page *struct {
-			HasMore    bool   `json:"hasMore"`
-			NextCursor string `json:"nextCursor"`
-			EndReason  string `json:"endReason"`
+		Items json.RawMessage `json:"items"`
+		Page  *struct {
+			HasMore    *bool           `json:"hasMore"`
+			NextCursor *string         `json:"nextCursor"`
+			EndReason  json.RawMessage `json:"endReason"`
 		} `json:"page"`
 	}
 	if len(raw) > 1<<20 || json.Unmarshal(raw, &value) != nil {
 		return nil, NewAPIError(503, "upstream_unavailable")
 	}
-	if value.Page != nil && (value.Page.HasMore != (value.Page.NextCursor != "") || (value.Page.EndReason != "limit" && value.Page.EndReason != "complete")) {
+	if paged && (len(value.Items) == 0 || value.Items[0] != '[' || value.Page == nil ||
+		value.Page.HasMore == nil || value.Page.NextCursor == nil || len(value.Page.EndReason) == 0) {
 		return nil, NewAPIError(503, "invalid_page")
+	}
+	if p := value.Page; p != nil {
+		hasMore := p.HasMore != nil && *p.HasMore
+		hasCursor := p.NextCursor != nil && *p.NextCursor != ""
+		endReason := ""
+		// Community feeds encode the absent end reason as null until the last page.
+		if len(p.EndReason) > 0 && json.Unmarshal(p.EndReason, &endReason) != nil {
+			return nil, NewAPIError(503, "upstream_unavailable")
+		}
+		validReason := false
+		if hasMore {
+			validReason = endReason == "" || endReason == "limit"
+		} else {
+			switch endReason {
+			case "complete", "empty", "exhausted", "round_limit", "candidate_exhausted":
+				validReason = true
+			}
+		}
+		if !validReason || hasMore != hasCursor {
+			return nil, NewAPIError(503, "invalid_page")
+		}
 	}
 	return map[string]any{"data": raw}, nil
 }

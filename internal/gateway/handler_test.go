@@ -71,8 +71,37 @@ func TestOfficialSDKClientReadSchemasIsolationAndErrors(t *testing.T) {
 			return
 		}
 		owner := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+		if r.URL.Path == "/api/v1/community/posts" && r.URL.Query().Get("cursor") == "finished-candidate" {
+			if r.URL.Query().Get("source") != "recommended" || r.URL.Query().Has("requestId") {
+				t.Errorf("unexpected candidate continuation: %s", r.URL)
+			}
+			w.Write([]byte(`{"success":true,"data":{"items":[],"page":{"hasMore":false,"nextCursor":"","endReason":"candidate_exhausted"},"ranking":{"consistency":"candidate_version"}}}`))
+			return
+		}
 		if r.URL.Path == "/api/v1/community/search" {
-			switch r.URL.Query().Get("keyword") {
+			query := r.URL.Query()
+			if query.Has("exposure") {
+				t.Error("delegated search requested exposure")
+			}
+			switch query.Get("keyword") {
+			case "old-wire":
+				w.Write([]byte(`{"success":true,"data":{"results":[{"id":"4"}],"cursor":"old","hasMore":true}}`))
+				return
+			case "薄荷":
+				if query.Get("languages") != "ja,en" || query.Get("sort") != "relevance" {
+					t.Errorf("multilingual filters changed: %s", r.URL)
+				}
+				switch query.Get("cursor") {
+				case "retired-v1":
+					w.WriteHeader(409)
+					w.Write([]byte(`{"success":false,"error":{"code":"cursor_mismatch","retryable":false}}`))
+					return
+				case "previous":
+				default:
+					t.Errorf("unexpected continuation: %q", query.Get("cursor"))
+				}
+				w.Write([]byte(`{"success":true,"data":{"items":[{"translations":[{"type":"article","id":"4","language":"en"}]}],"page":{"hasMore":false,"nextCursor":"","endReason":"round_limit"},"ranking":{"windowSize":500,"truncated":true}}}`))
+				return
 			case "boom":
 				w.WriteHeader(400)
 				w.Write([]byte(`{"success":false,"error":{"code":"invalid_argument","message":"keyword rejected","retryable":false,"retryAfterSeconds":null}}`))
@@ -96,6 +125,10 @@ func TestOfficialSDKClientReadSchemasIsolationAndErrors(t *testing.T) {
 			}
 		}
 		data := map[string]any{"owner": owner, "path": r.URL.Path, "rawQuery": r.URL.RawQuery}
+		if r.URL.Path == "/api/v1/community/posts" || r.URL.Path == "/api/v1/community/search" {
+			data["items"] = []any{}
+			data["page"] = map[string]any{"hasMore": false, "nextCursor": "", "endReason": "empty"}
+		}
 		if strings.HasPrefix(r.URL.Path, "/api/v1/community/posts/") {
 			// Content IDs are decimal strings on the wire; a float round-trip
 			// would corrupt the high-precision ID.
@@ -196,16 +229,40 @@ func TestOfficialSDKClientReadSchemasIsolationAndErrors(t *testing.T) {
 		t.Fatalf("list path: %v", data["path"])
 	}
 
+	payload, isErr = call("community_list_posts", map[string]any{"source": "recommended", "cursor": "finished-candidate"})
+	data, _ = payload["data"].(map[string]any)
+	last, _ := data["page"].(map[string]any)
+	if isErr || last["endReason"] != "candidate_exhausted" || last["hasMore"] != false || last["nextCursor"] != "" {
+		t.Fatalf("candidate terminal page changed: %v", payload)
+	}
+
 	payload, isErr = call("community_search_posts", map[string]any{"keyword": "  天气  ", "limit": 5, "cursor": "xyz"})
 	if isErr {
 		t.Fatalf("search failed: %v", payload)
 	}
 	assertQuery(payload, url.Values{"keyword": {"天气"}, "kind": {"all"}, "limit": {"5"}, "cursor": {"xyz"}})
-	payload, isErr = call("community_search_posts", map[string]any{"keyword": "天气", "nodeId": "7", "timeRange": 2})
+	payload, isErr = call("community_search_posts", map[string]any{"keyword": "天气", "nodeId": "7", "timeRange": 2, "sort": "new", "languages": []string{"zh", "ja"}})
 	if isErr {
 		t.Fatalf("search filters failed: %v", payload)
 	}
-	assertQuery(payload, url.Values{"keyword": {"天气"}, "kind": {"all"}, "nodeId": {"7"}, "timeRange": {"2"}})
+	assertQuery(payload, url.Values{"keyword": {"天气"}, "kind": {"all"}, "nodeId": {"7"}, "timeRange": {"2"}, "sort": {"new"}, "languages": {"zh,ja"}})
+	payload, isErr = call("community_search_posts", map[string]any{"keyword": "薄荷", "sort": "relevance", "languages": []string{"ja", "en"}, "cursor": "previous"})
+	data, _ = payload["data"].(map[string]any)
+	page, _ := data["page"].(map[string]any)
+	ranking, _ := data["ranking"].(map[string]any)
+	if isErr || page["endReason"] != "round_limit" || ranking["windowSize"] != float64(500) || len(data["items"].([]any)) != 1 {
+		t.Fatalf("multilingual page changed: %v", payload)
+	}
+	payload, isErr = call("community_search_posts", map[string]any{"keyword": "薄荷", "sort": "relevance", "languages": []string{"ja", "en"}, "cursor": "retired-v1"})
+	cursorError, _ := payload["error"].(map[string]any)
+	if !isErr || cursorError["code"] != "cursor_mismatch" {
+		t.Fatalf("retired cursor did not fail explicitly: %v", payload)
+	}
+	payload, isErr = call("community_search_posts", map[string]any{"keyword": "old-wire"})
+	oldWireError, _ := payload["error"].(map[string]any)
+	if !isErr || oldWireError["code"] != "invalid_page" {
+		t.Fatalf("retired response did not fail explicitly: %v", payload)
+	}
 
 	payload, isErr = call("community_list_topics", map[string]any{"limit": 50})
 	if isErr {
@@ -282,6 +339,7 @@ func TestOfficialSDKClientReadSchemasIsolationAndErrors(t *testing.T) {
 		{"community_list_posts", map[string]any{"cursor": "a\nb"}},
 		{"community_search_posts", map[string]any{"keyword": "   "}},
 		{"community_search_posts", map[string]any{"keyword": "天气", "limit": 0}},
+		{"community_search_posts", map[string]any{"keyword": "天气", "languages": []string{"ja", "ja"}}},
 		{"community_search_posts", map[string]any{"keyword": strings.Repeat("中", 129)}},
 		{"community_list_topics", map[string]any{"limit": 51}},
 		{"community_list_topics", map[string]any{"limit": 0}},

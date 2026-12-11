@@ -96,6 +96,29 @@ func runDeviceHost(ctx context.Context, args []string, out, stderr io.Writer, ex
 		return report(stderr, err)
 	}
 	*root = canonicalRoot
+	if args[0] != "host-discover" && !*foreground {
+		// Serialize management for the library, even when callers use
+		// different program directories. The Host still owns the writer lock.
+		runtimeDir := filepath.Join(*root, "runtime")
+		if err := os.Mkdir(runtimeDir, 0700); err != nil && !os.IsExist(err) {
+			return report(stderr, errors.New("cannot prepare Host management directory"))
+		}
+		if !plainPath(runtimeDir) || !safeHostTree(runtimeDir) {
+			return report(stderr, errors.New("Host management requires a protected runtime directory"))
+		}
+		lockDir := filepath.Join(runtimeDir, hostControlDirectory)
+		if err := os.Mkdir(lockDir, 0700); err != nil && !os.IsExist(err) {
+			return report(stderr, errors.New("cannot prepare Host management lock"))
+		}
+		if !plainPath(lockDir) || !privateHostPath(lockDir) {
+			return report(stderr, errors.New("Host management requires a private lock directory"))
+		}
+		lock, err := lockConfig(ctx, filepath.Join(lockDir, "owner"))
+		if err != nil {
+			return report(stderr, errors.New("Host management is busy or the selected library cannot be locked"))
+		}
+		defer closeConfigLock(lock)
+	}
 	cfg, owner, err := discoverLocalService(ctx, *root)
 	if err != nil {
 		return report(stderr, err)
@@ -145,10 +168,20 @@ func runDeviceHost(ctx context.Context, args []string, out, stderr io.Writer, ex
 		if err != nil {
 			return report(stderr, err)
 		}
+		image, started, alive, err := localProcessImage(ctx, owner.PID)
+		if err != nil {
+			return report(stderr, err)
+		}
+		if !alive {
+			return report(stderr, errors.New("Host stopped before the management request"))
+		}
+		if err := client.VerifyProcess(ctx, owner.PID, owner.Generation); err != nil {
+			return report(stderr, err)
+		}
 		if err := client.Stop(ctx, grant); err != nil {
 			return report(stderr, err)
 		}
-		if err := waitForStoppedHost(ctx, *root, owner.Generation); err != nil {
+		if err := waitForStoppedHost(ctx, *root, owner, image, started); err != nil {
 			return report(stderr, err)
 		}
 		if args[0] == "host-stop" {
@@ -213,6 +246,8 @@ func runDeviceHost(ctx context.Context, args []string, out, stderr io.Writer, ex
 	return 0
 }
 
+const hostControlDirectory = ".host-management"
+
 func hostLaunch(exe, root, pin string, port int) (string, []string, error) {
 	fail := func(msg string) (string, []string, error) { return "", nil, errors.New(msg) }
 	if !filepath.IsAbs(root) || filepath.Clean(root) != root || !plainPath(root) || !safeHostTree(root) {
@@ -222,14 +257,25 @@ func hostLaunch(exe, root, pin string, port int) (string, []string, error) {
 	if err != nil || !info.IsDir() || !privateHostPath(root) {
 		return fail("workspace must be a private directory")
 	}
-	// Limit a new workspace to an empty root. Never create a new layout over a native/legacy store.
-	dir, err := os.Open(root)
+	// A management lock by itself is not a workspace layout.
+	entries, err := os.ReadDir(root)
 	if err != nil {
 		return fail("cannot inspect workspace")
 	}
-	_, readErr := dir.Readdirnames(1)
-	dir.Close()
-	if readErr != io.EOF {
+	empty := len(entries) == 0
+	if len(entries) == 1 && entries[0].IsDir() && entries[0].Name() == "runtime" {
+		runtimeDir := filepath.Join(root, "runtime")
+		runtimeEntries, err := os.ReadDir(runtimeDir)
+		if err == nil && len(runtimeEntries) == 1 &&
+			runtimeEntries[0].Name() == hostControlDirectory && runtimeEntries[0].IsDir() {
+			lockDir := filepath.Join(runtimeDir, hostControlDirectory)
+			lockEntries, err := os.ReadDir(lockDir)
+			empty = err == nil && len(lockEntries) == 1 &&
+				lockEntries[0].Name() == "owner.lock" && lockEntries[0].Type().IsRegular() &&
+				privateHostPath(filepath.Join(lockDir, "owner.lock"))
+		}
+	}
+	if !empty {
 		layout := filepath.Join(root, "runtime", "layout-v1.json")
 		data, e := smallRegular(layout, 64<<10)
 		var marker struct {
@@ -237,7 +283,7 @@ func hostLaunch(exe, root, pin string, port int) (string, []string, error) {
 			Status  string `json:"status"`
 			Version int    `json:"layout_version"`
 		}
-		if readErr != nil || e != nil || json.Unmarshal(data, &marker) != nil || marker.Storage != "host" || marker.Status != "committed" || marker.Version != 1 {
+		if e != nil || json.Unmarshal(data, &marker) != nil || marker.Storage != "host" || marker.Status != "committed" || (marker.Version != 1 && marker.Version != 2) {
 			if e == nil || !permittedLocalBootstrap(root) {
 				return fail("workspace must be empty or a committed Host layout; no migration is performed")
 			}
@@ -272,7 +318,7 @@ func writeDiscoveredHost(out, stderr io.Writer, cfg workspacehost.Config, owner 
 	})
 }
 
-func waitForStoppedHost(ctx context.Context, root, generation string) error {
+func waitForStoppedHost(ctx context.Context, root string, owner *localServiceRecord, image, started string) error {
 	deadline, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	ticker := time.NewTicker(50 * time.Millisecond)
@@ -280,12 +326,25 @@ func waitForStoppedHost(ctx context.Context, root, generation string) error {
 	for {
 		file := filepath.Join(root, "runtime", "local-service.json")
 		if _, err := os.Lstat(file); os.IsNotExist(err) {
-			return nil
-		}
-		raw, err := readPrivateDeviceFile(file, 64<<10)
-		var record localServiceRecord
-		if err != nil || transport.DecodeInput(raw, &record) != nil || record.Generation != generation {
-			return errors.New("Host changed during shutdown; no other owner was stopped")
+			// The Host withdraws discovery before draining its workers and
+			// releasing the workspace writer handle.
+			current, currentStart, alive, err := localProcessImage(deadline, owner.PID)
+			if err != nil && deadline.Err() == nil {
+				return err
+			}
+			if err == nil && (!alive || current != image || currentStart != started) {
+				return nil
+			}
+		} else {
+			raw, err := readPrivateDeviceFile(file, 64<<10)
+			var record localServiceRecord
+			if err != nil || transport.DecodeInput(raw, &record) != nil || record.Generation != owner.Generation {
+				// Withdrawal can race opening the record.
+				if _, statErr := os.Lstat(file); os.IsNotExist(statErr) {
+					continue
+				}
+				return errors.New("Host changed during shutdown; no other owner was stopped")
+			}
 		}
 		select {
 		case <-deadline.Done():
@@ -311,7 +370,8 @@ func detachedHost(ctx context.Context, program string, argv []string, out io.Wri
 	}
 	// Wait reaps this child while this CLI is alive. Context cancellation never
 	// sends a signal to the shared owner.
-	go func() { _ = cmd.Wait() }()
+	exited := make(chan error, 1)
+	go func() { exited <- cmd.Wait() }()
 	deadline, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	ticker := time.NewTicker(50 * time.Millisecond)
@@ -330,11 +390,21 @@ func detachedHost(ctx context.Context, program string, argv []string, out io.Wri
 			})
 		}
 		select {
+		case err := <-exited:
+			return hostStartupExit(err)
 		case <-deadline.Done():
 			return errors.New("Host startup is pending; inspect the selected workspace")
 		case <-ticker.C:
 		}
 	}
+}
+
+func hostStartupExit(err error) error {
+	var failure *exec.ExitError
+	if errors.As(err, &failure) && failure.ExitCode() >= 0 {
+		return errors.New("Host exited before reporting startup (exit " + strconv.Itoa(failure.ExitCode()) + ")")
+	}
+	return errors.New("Host exited before reporting startup")
 }
 
 func localHostEnvironment() []string {

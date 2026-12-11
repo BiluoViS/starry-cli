@@ -23,23 +23,28 @@ const (
 )
 
 type ListInput struct {
-	Kind     string `json:"kind,omitempty" jsonschema:"Post kind: dynamic, article, or all (default all)"`
-	Source   string `json:"source,omitempty" jsonschema:"Sort source: latest, following, featured, recommended (default), or discover"`
-	NodeID   string `json:"nodeId,omitempty" jsonschema:"Existing positive content node ID"`
-	TopicID  string `json:"topicId,omitempty" jsonschema:"Existing positive topic ID; combined with nodeId as AND"`
-	TagID    string `json:"tagId,omitempty" jsonschema:"Existing positive tag ID; combined with all other filters as AND"`
-	AuthorID string `json:"authorId,omitempty" jsonschema:"Canonical decimal account UID string, or me for the authenticated owner"`
-	Sort     string `json:"sort,omitempty" jsonschema:"new (default) or hot; hot requires source=latest"`
-	Limit    *int   `json:"limit,omitempty" jsonschema:"Page size 1-20, default 10"`
-	Cursor   string `json:"cursor,omitempty" jsonschema:"Opaque cursor from the previous result"`
+	Kind             string   `json:"kind,omitempty" jsonschema:"Post kind: dynamic, article, or all (default all)"`
+	Source           string   `json:"source,omitempty" jsonschema:"Sort source: latest, following, featured, recommended (default), or discover"`
+	NodeID           string   `json:"nodeId,omitempty" jsonschema:"Existing positive content node ID"`
+	TopicID          string   `json:"topicId,omitempty" jsonschema:"Existing positive topic ID; combined with nodeId as AND"`
+	TagID            string   `json:"tagId,omitempty" jsonschema:"Existing positive tag ID; combined with all other filters as AND"`
+	AuthorID         string   `json:"authorId,omitempty" jsonschema:"Canonical decimal account UID string, or me for the authenticated owner"`
+	Sort             string   `json:"sort,omitempty" jsonschema:"new (default) or hot; hot requires source=latest"`
+	Limit            *int     `json:"limit,omitempty" jsonschema:"Page size 1-20, default 10"`
+	Cursor           string   `json:"cursor,omitempty" jsonschema:"Opaque cursor from the previous result"`
+	RequestID        string   `json:"requestId,omitempty" jsonschema:"Optional first page retry ID for recommended, discover or hot; 16-64 letters, digits, hyphens or underscores. Reuse with identical filters within 120 seconds; omit on continuation and use a new ID to refresh."`
+	Languages        []string `json:"languages,omitempty" jsonschema:"For recommended, discover or hot: filter to distinct zh, ja, en codes"`
+	ReadingLanguages []string `json:"readingLanguages,omitempty" jsonschema:"For recommended, discover or hot: ordered preference of distinct zh, ja, en codes"`
 }
 type SearchInput struct {
-	Keyword   string `json:"keyword" jsonschema:"Required keyword, at most 128 Unicode code points"`
-	Kind      string `json:"kind,omitempty" jsonschema:"Post kind: dynamic, article, or all (default all)"`
-	NodeID    string `json:"nodeId,omitempty" jsonschema:"Existing positive node ID; combined with keyword as AND"`
-	TimeRange *int   `json:"timeRange,omitempty" jsonschema:"0 all (default), 1 day, 2 week, 3 month, 4 year"`
-	Limit     *int   `json:"limit,omitempty" jsonschema:"Page size 1-20, default 10"`
-	Cursor    string `json:"cursor,omitempty" jsonschema:"Opaque cursor from the previous result"`
+	Keyword   string   `json:"keyword" jsonschema:"Required keyword, at most 128 Unicode code points"`
+	Kind      string   `json:"kind,omitempty" jsonschema:"Post kind: dynamic, article, or all (default all)"`
+	NodeID    string   `json:"nodeId,omitempty" jsonschema:"Existing positive node ID; combined with keyword as AND"`
+	TimeRange *int     `json:"timeRange,omitempty" jsonschema:"0 all (default), 1 day, 2 week, 3 month, 4 year"`
+	Limit     *int     `json:"limit,omitempty" jsonschema:"Page size 1-20, default 10"`
+	Cursor    string   `json:"cursor,omitempty" jsonschema:"Opaque cursor from the previous result"`
+	Languages []string `json:"languages,omitempty" jsonschema:"Explicit content language filter: distinct zh, ja, en codes"`
+	Sort      string   `json:"sort,omitempty" jsonschema:"relevance (default, fixed window of up to 500) or new (all matches by publication time)"`
 }
 type TopicsInput struct {
 	Limit  *int   `json:"limit,omitempty" jsonschema:"Page size 1-50, default 20"`
@@ -132,6 +137,19 @@ func listPath(input ListInput) (string, error) {
 		return "", errors.New("invalid cursor")
 	}
 	q := url.Values{"kind": {kind}, "source": {source}}
+	distributed := source == "recommended" || source == "discover" || source == "latest" && input.Sort == "hot"
+	if (len(input.Languages) != 0 || len(input.ReadingLanguages) != 0) && !distributed {
+		return "", errors.New("language settings require recommended, discover or hot distribution")
+	}
+	if input.RequestID != "" {
+		if !distributed || input.Cursor != "" || !transport.DistributionRequestID(input.RequestID) {
+			return "", errors.New("invalid first page distribution requestId")
+		}
+		q.Set("requestId", input.RequestID)
+	}
+	if err := transport.SearchLanguages(q, input.Languages, input.ReadingLanguages); err != nil {
+		return "", err
+	}
 	for _, item := range []struct{ key, value string }{{"nodeId", input.NodeID}, {"topicId", input.TopicID}, {"tagId", input.TagID}} {
 		if item.value == "" {
 			continue
@@ -178,6 +196,16 @@ func searchPath(input SearchInput) (string, error) {
 		return "", errors.New("invalid cursor")
 	}
 	q := url.Values{"keyword": {keyword}, "kind": {kind}}
+	if err := transport.SearchLanguages(q, input.Languages, nil); err != nil {
+		return "", err
+	}
+	switch input.Sort {
+	case "":
+	case "relevance", "new":
+		q.Set("sort", input.Sort)
+	default:
+		return "", errors.New("sort must be relevance or new")
+	}
 	if input.NodeID != "" {
 		if !validID(input.NodeID) {
 			return "", errors.New("invalid nodeId")

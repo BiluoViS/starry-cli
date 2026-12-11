@@ -265,9 +265,22 @@ func runLocalPair(ctx context.Context, args []string, out, stderr io.Writer) int
 	if record == nil {
 		return report(stderr, errors.New("Host is not running"))
 	}
-	ticket, err := readPrivateDeviceFile(*ticketFile, 256)
-	if err != nil {
-		return report(stderr, err)
+	var ticket string
+	if *scope == "editionRead" {
+		invitation, err := loadEditionInvitation(*ticketFile)
+		if err != nil {
+			return report(stderr, err)
+		}
+		if invitation.Config() != cfg || invitation.Connection.WorkspaceRoot != canonical {
+			return report(stderr, deviceFailure("workspace_mismatch", "Reader invitation does not match the running workspace"))
+		}
+		ticket = invitation.Ticket
+	} else {
+		raw, err := readPrivateDeviceFile(*ticketFile, 256)
+		if err != nil {
+			return report(stderr, err)
+		}
+		ticket = string(raw)
 	}
 	c, err := workspacehost.New(cfg)
 	if err != nil {
@@ -284,7 +297,7 @@ func runLocalPair(ctx context.Context, args []string, out, stderr io.Writer) int
 		_ = file.Close()
 		return report(stderr, errors.New("cannot inspect private local credential destination"))
 	}
-	held, err := c.PairLocal(ctx, string(ticket), *scope == "editionRead")
+	held, err := c.PairLocal(ctx, ticket, *scope == "editionRead")
 	if err != nil {
 		// The exchange failed before anything was written. Release only the
 		// reservation this command created and keep the Host's reason, so the

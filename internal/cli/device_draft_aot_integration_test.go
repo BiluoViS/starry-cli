@@ -174,7 +174,7 @@ func TestDeviceCLIImportsDraftIntoStandaloneHost(t *testing.T) {
 				Data  json.RawMessage `json:"data"`
 			} `json:"resources"`
 		}
-		fetch("library", &r)
+		fetch("library/export-snapshot", &r)
 		var roles, books, entries, links int
 		var bookID string
 		for _, v := range r.Resources {
@@ -227,7 +227,8 @@ func TestDeviceCLIImportsDraftIntoStandaloneHost(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	restarted, _ := start(parsed.Port())
+	restarted, stopRestarted := start(parsed.Port())
+	defer stopRestarted()
 	if cfg != restarted {
 		t.Fatalf("host identity changed across restart: %v vs %v", cfg, restarted)
 	}

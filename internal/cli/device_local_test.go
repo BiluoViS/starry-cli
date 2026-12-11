@@ -13,7 +13,45 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/allenvissong-source/starry-cli/pkg/workspacehost"
 )
+
+func TestShutdownRequiresProcessExitAfterDiscoveryWithdrawal(t *testing.T) {
+	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
+		t.Skip("Unix process fixture")
+	}
+	sleep, err := exec.LookPath("sleep")
+	if err != nil {
+		t.Skip("requires a sleep program as a live process image")
+	}
+	child := exec.Command(sleep, "60")
+	if err := child.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = child.Process.Kill(); _ = child.Wait() })
+	ctx := context.Background()
+	owner := &localServiceRecord{PID: child.Process.Pid, Generation: "previous-host"}
+	image, started, alive, err := localProcessImage(ctx, owner.PID)
+	if err != nil || !alive {
+		t.Fatalf("read fixture process: alive=%v err=%v", alive, err)
+	}
+	root := t.TempDir()
+	shortWait, cancel := context.WithTimeout(ctx, 150*time.Millisecond)
+	defer cancel()
+	if err := waitForStoppedHost(shortWait, root, owner, image, started); err == nil ||
+		!strings.Contains(err.Error(), "shutdown is pending") {
+		t.Fatalf("discovery alone marked the Host stopped: %v", err)
+	}
+	if err := child.Process.Kill(); err != nil {
+		t.Fatal(err)
+	}
+	_ = child.Wait()
+	if err := waitForStoppedHost(ctx, root, owner, image, started); err != nil {
+		t.Fatalf("wait after process exit: %v", err)
+	}
+}
 
 // A rejected local pairing must not leave the reserved credential file behind.
 // The empty file would block a retry at the same path and hide the Host's reason.
@@ -55,7 +93,7 @@ func TestLocalPairReleasesDestinationWhenHostRejectsTicket(t *testing.T) {
 	}
 	components := map[string]any{
 		"service": map[string]any{"protocol": "starry-workspace", "version": 1},
-		"data":    map[string]any{"workspace": 1, "conversation": 1, "authoring": 2, "resource_envelope": 1},
+		"data":    map[string]any{"workspace": 1, "conversation": 2, "authoring": 4, "resource_envelope": 1},
 	}
 	encoded, err := json.Marshal(components)
 	if err != nil {
@@ -76,8 +114,17 @@ func TestLocalPairReleasesDestinationWhenHostRejectsTicket(t *testing.T) {
 			fmt.Fprint(w, `{"error":"unauthorized"}`)
 			return
 		}
-		fmt.Fprintf(w, `{"protocol":"starry-workspace","version":1,"workspace_id":"w","instance_id":"i","components":%s,"client_id":"local-client","credential":"local-credential","grant":"local-grant","scopes":["write"]}`,
-			encoded)
+		var input map[string]string
+		if json.NewDecoder(r.Body).Decode(&input) != nil || input["ticket"] != "private-test-ticket" {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		scope := input["scope"]
+		if scope == "" {
+			scope = "write"
+		}
+		fmt.Fprintf(w, `{"protocol":"starry-workspace","version":1,"workspace_id":"w","instance_id":"i","components":%s,"client_id":"local-client","credential":"local-credential","grant":"local-grant","scopes":[%q]}`,
+			encoded, scope)
 	}))
 	defer server.Close()
 	if err = writePrivateJSON(filepath.Join(root, "runtime", "local-service.json"), localServiceRecord{
@@ -92,11 +139,11 @@ func TestLocalPairReleasesDestinationWhenHostRejectsTicket(t *testing.T) {
 		t.Fatal(err)
 	}
 	destination := filepath.Join(root, "client.json")
-	pair := func() (int, string) {
+	pair := func(options ...string) (int, string) {
 		t.Helper()
 		var out, stderr bytes.Buffer
-		code := Run(context.Background(), []string{"device", "local-pair", "--workspace-root", root,
-			"--ticket-file", ticket, "--credential-file", destination}, nil, &out, &stderr)
+		code := Run(context.Background(), append([]string{"device", "local-pair", "--workspace-root", root,
+			"--ticket-file", ticket, "--credential-file", destination}, options...), nil, &out, &stderr)
 		return code, out.String() + stderr.String()
 	}
 	if code, output := pair(); code == 0 {
@@ -114,5 +161,33 @@ func TestLocalPairReleasesDestinationWhenHostRejectsTicket(t *testing.T) {
 	info, statErr := os.Stat(destination)
 	if err != nil || statErr != nil || info.Mode().Perm() != 0600 || !strings.Contains(string(held), `"grant":"local-grant"`) {
 		t.Fatal("accepted pairing did not save the private registration")
+	}
+	ticket = filepath.Join(root, "reader-invitation.json")
+	destination = filepath.Join(root, "reader.json")
+	var invitation workspacehost.ReaderInvitation
+	invitation.Ticket = "private-test-ticket"
+	invitation.Connection.Origin = server.URL
+	invitation.Connection.WorkspaceID = "w"
+	invitation.Connection.InstanceID = "i"
+	invitation.Connection.ComponentsDigest = jsonDigest(components)
+	invitation.Connection.WorkspaceRoot = filepath.Join(root, "another-library")
+	saveInvitation := func() {
+		t.Helper()
+		payload, err := json.Marshal(invitation)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(ticket, payload, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	saveInvitation()
+	if code, output := pair("--scope", "editionRead"); code == 0 || !strings.Contains(output, `"code":"workspace_mismatch"`) {
+		t.Fatalf("invitation for another library accepted: %s", output)
+	}
+	invitation.Connection.WorkspaceRoot = root
+	saveInvitation()
+	if code, output := pair("--scope", "editionRead"); code != 0 || !strings.Contains(output, `"scopes":["editionRead"]`) {
+		t.Fatalf("reader invitation did not produce a scoped registration: %s", output)
 	}
 }
