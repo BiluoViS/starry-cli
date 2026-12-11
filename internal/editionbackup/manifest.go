@@ -25,6 +25,7 @@ const countLimit = 4096
 const terms = "4be750cad835d2a437487232d74303eac4e4b49f79d3402abce32d692f3a4883"
 
 var invalid = errors.New("invalid or incomplete fixed edition backup")
+var offlineSizeLimit = errors.New("fixed edition backup exceeds the CLI offline size limit")
 var digest = regexp.MustCompile(`^[0-9a-f]{64}$`)
 var uuid = regexp.MustCompile(`^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$`)
 
@@ -87,6 +88,14 @@ func logical(s string) bool {
 	return true
 }
 func parse(raw []byte, id string) (graph, error) {
+	g, err := parseManifest(raw, id)
+	if g.total > MaxDistinctBlobBytes {
+		return g, offlineSizeLimit
+	}
+	return g, err
+}
+
+func parseManifest(raw []byte, id string) (graph, error) {
 	g := graph{sizes: map[string]int64{}, payloads: map[string][]node{}}
 	if len(raw) > manifestLimit || !digest.MatchString(id) || sum(raw) != id || !utf8.Valid(raw) {
 		return g, invalid

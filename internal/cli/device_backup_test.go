@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/allenvissong-source/starry-cli/internal/editionbackup"
@@ -40,6 +41,7 @@ func TestDeviceBackupPrivateAtomicThenVerifyWithoutHost(t *testing.T) {
 	component := h([]byte(`{"v":1}`))
 	damaged := true
 	calls := 0
+	var releases atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls++
 		w.Header().Set("X-Starry-Workspace-Components", component)
@@ -59,6 +61,13 @@ func TestDeviceBackupPrivateAtomicThenVerifyWithoutHost(t *testing.T) {
 			if strings.HasSuffix(r.URL.Path, "/exports") {
 				json.NewEncoder(w).Encode(map[string]any{"edition_id": edition, "export_id": h([]byte("export")), "expires_at": 1})
 			} else {
+				var release struct {
+					ID string `json:"export_id"`
+				}
+				if err := json.NewDecoder(r.Body).Decode(&release); err != nil || release.ID != h([]byte("export")) {
+					t.Error("invalid export release", err)
+				}
+				releases.Add(1)
 				fmt.Fprint(w, `{"released":true}`)
 			}
 			return
@@ -97,6 +106,9 @@ func TestDeviceBackupPrivateAtomicThenVerifyWithoutHost(t *testing.T) {
 	if run(args) == 0 {
 		t.Fatal("corrupt Host data accepted")
 	}
+	if releases.Load() != 1 {
+		t.Fatal("unsuccessful export did not release retention")
+	}
 	entries, e := os.ReadDir(root)
 	if e != nil || len(entries) != 0 {
 		t.Fatal("incomplete output left behind", entries, e)
@@ -108,6 +120,11 @@ func TestDeviceBackupPrivateAtomicThenVerifyWithoutHost(t *testing.T) {
 	st, e := os.Stat(file)
 	if e != nil || st.Mode().Perm() != 0600 {
 		t.Fatal("backup not private")
+	}
+	var exported backupResult
+	if err := json.Unmarshal(out.Bytes(), &exported); err != nil || exported.Status != "exported" ||
+		exported.ArchiveBytes != st.Size() || !exported.FitsHostSizeLimits || releases.Load() != 2 {
+		t.Fatal("incorrect export receipt or retention release", out.String(), err)
 	}
 	oldCalls := calls
 	if run(args) == 0 || calls != oldCalls {
@@ -135,6 +152,27 @@ func TestDeviceBackupPrivateAtomicThenVerifyWithoutHost(t *testing.T) {
 	}
 	if run([]string{"device", "backup-verify", "--edition", edition, "--input", file, "--origin", server.URL}) == 0 {
 		t.Fatal("offline verifier accepted Host options")
+	}
+	if run([]string{"device", "backup-verify", "--input", file}) == 0 || !strings.Contains(stderr.String(), "--edition") {
+		t.Fatal("missing edition did not produce an actionable error", stderr.String())
+	}
+	if run([]string{"device", "backup-verify", "--edition", edition, "--input", file + ".missing"}) == 0 || !strings.Contains(stderr.String(), "does not exist") {
+		t.Fatal("missing archive did not produce an actionable error", stderr.String())
+	}
+	if err := os.Truncate(file, editionbackup.MaxArchiveBytes+1); err != nil {
+		t.Fatal(err)
+	}
+	if run([]string{"device", "backup-verify", "--edition", edition, "--input", file}) == 0 || !strings.Contains(stderr.String(), "offline size limit") {
+		t.Fatal("oversize offline archive did not identify the limit", stderr.String())
+	}
+}
+
+func TestBackupReceiptSeparatesHostRequestAndContentLimits(t *testing.T) {
+	if backupReceipt("exported", editionbackup.Summary{Bytes: 128 << 20, ManifestBytes: 1}, 129<<20).FitsHostSizeLimits {
+		t.Fatal("content exceeds the Host limit even though the request size fits")
+	}
+	if backupReceipt("verified", editionbackup.Summary{Bytes: 128 << 20}, (130<<20)+1).FitsHostSizeLimits {
+		t.Fatal("request exceeds the Host limit even though content fits")
 	}
 }
 
