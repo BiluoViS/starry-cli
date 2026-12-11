@@ -14,7 +14,26 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 )
+
+func TestDetachedHostReportsEarlyExit(t *testing.T) {
+	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
+		t.Skip("Unix launcher")
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	root := t.TempDir()
+	script := filepath.Join(root, "early-exit.sh")
+	if err := os.WriteFile(script, []byte("exit 23\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	err := detachedHost(ctx, "/bin/sh", []string{script, root}, &out)
+	if err == nil || !strings.Contains(err.Error(), "exit 23") || out.Len() != 0 {
+		t.Fatalf("early exit: %v, stdout %q", err, out.String())
+	}
+}
 
 func TestTerminalHostStartRequiresOfficialLayoutAndPinnedPrograms(t *testing.T) {
 	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
@@ -113,11 +132,26 @@ func TestTerminalHostStartRequiresOfficialLayoutAndPinnedPrograms(t *testing.T) 
 	if call(args) != 0 {
 		t.Fatal(stderr.String())
 	}
+	write(marker, []byte(`{"layout_version":2,"storage_mode":"host","status":"committed"}`))
+	if call(args) != 0 {
+		t.Fatal("current Host layout rejected", stderr.String())
+	}
+	for _, invalid := range []string{
+		`{"layout_version":3,"storage_mode":"host","status":"committed"}`,
+		`{"layout_version":2,"storage_mode":"native","status":"committed"}`,
+		`{"layout_version":2,"storage_mode":"host","status":"prepared"}`,
+	} {
+		write(marker, []byte(invalid))
+		if call(args) == 0 {
+			t.Fatal("unsupported layout accepted", invalid)
+		}
+	}
+	write(marker, []byte(`{"layout_version":2,"storage_mode":"host","status":"committed"}`))
 	write(filepath.Join(base, "starry-host-desktop"), []byte("swapped"))
 	if call(args) == 0 {
 		t.Fatal("changed runtime accepted")
 	}
-	if calls != 2 {
+	if calls != 3 {
 		t.Fatal("unsafe launch attempted", calls)
 	}
 }
