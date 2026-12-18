@@ -229,6 +229,7 @@ func hostLaunch(exe, root, pin string, port int) (string, []string, error) {
 	}
 	_, readErr := dir.Readdirnames(1)
 	dir.Close()
+	layoutVersion := 0
 	if readErr != io.EOF {
 		layout := filepath.Join(root, "runtime", "layout-v1.json")
 		data, e := smallRegular(layout, 64<<10)
@@ -237,10 +238,12 @@ func hostLaunch(exe, root, pin string, port int) (string, []string, error) {
 			Status  string `json:"status"`
 			Version int    `json:"layout_version"`
 		}
-		if readErr != nil || e != nil || json.Unmarshal(data, &marker) != nil || marker.Storage != "host" || marker.Status != "committed" || marker.Version != 1 {
+		if readErr != nil || e != nil || json.Unmarshal(data, &marker) != nil || marker.Storage != "host" || marker.Status != "committed" || (marker.Version != 1 && marker.Version != 2) {
 			if e == nil || !permittedLocalBootstrap(root) {
 				return fail("workspace must be empty or a committed Host layout; no migration is performed")
 			}
+		} else {
+			layoutVersion = marker.Version
 		}
 	}
 	canonical, err := filepath.EvalSymlinks(exe)
@@ -260,6 +263,9 @@ func hostLaunch(exe, root, pin string, port int) (string, []string, error) {
 	}
 	if inventory.Release != filepath.Base(release) {
 		return fail("incompatible workspace distribution")
+	}
+	if layoutVersion == 2 && inventory.Compiler == nil {
+		return fail("this Host does not support workspace layout 2")
 	}
 	return filepath.Join(base, programName("starry-workspace-host")), []string{"--workspace", root, "--runtime", filepath.Join(base, programName("starry-host-desktop")), "--local-service", "1", "--bind", "127.0.0.1", "--port", strconv.Itoa(port), "--injection-port", "0", "--injection-discovery", filepath.Join(root, "runtime", "terminal-injection.json")}, nil
 }

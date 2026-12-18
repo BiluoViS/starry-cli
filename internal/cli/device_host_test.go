@@ -109,6 +109,12 @@ func TestTerminalHostStartRequiresOfficialLayoutAndPinnedPrograms(t *testing.T) 
 	if call(args) == 0 {
 		t.Fatal("native layout accepted")
 	}
+	for _, version := range []int{2, 3} {
+		write(marker, []byte(fmt.Sprintf(`{"layout_version":%d,"storage_mode":"host","status":"committed"}`, version)))
+		if call(args) == 0 {
+			t.Fatalf("old package accepted layout %d", version)
+		}
+	}
 	write(marker, []byte(`{"layout_version":1,"storage_mode":"host","status":"committed"}`))
 	if call(args) != 0 {
 		t.Fatal(stderr.String())

@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 )
 
@@ -16,6 +17,72 @@ func testLibraryComponents() map[string]any {
 		"service": map[string]any{"protocol": "starry-workspace", "version": 1},
 		"data":    map[string]any{"workspace": 1, "conversation": 1, "authoring": 2, "resource_envelope": 1},
 	}
+}
+
+func TestCompilerInventoryRequiresExactDataPairAndMatchingSlice(t *testing.T) {
+	if runtime.GOOS != "darwin" && runtime.GOOS != "linux" {
+		t.Skip("native protected process path")
+	}
+	root, pin := testNativePackage(t, "")
+	inv, err := verifyProgramPackage(root, pin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data := inv.Components["data"].(map[string]any)
+	data["conversation"] = 2
+	if compatibleLibraryComponents(inv.Components) {
+		t.Fatal("mixed data versions accepted")
+	}
+	data["authoring"] = 4
+	if compatibleLibraryComponents(inv.Components) {
+		t.Fatal("current data accepted without compiler identity")
+	}
+	build := "48aa71f432b80f0a"
+	inv.Components["rust"] = map[string]any{"native_compiler": build}
+	inv.Components["agent"] = map[string]any{"layout": 2}
+	write := func(name string, raw []byte) programFile {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(root, name), raw, 0600); err != nil {
+			t.Fatal(err)
+		}
+		return programFile{Path: name, Size: int64(len(raw)), SHA256: bytesDigest(raw)}
+	}
+	check := func(want bool) {
+		t.Helper()
+		raw, err := json.Marshal(inv)
+		if err != nil {
+			t.Fatal(err)
+		}
+		file := write("workspace-programs.json", raw)
+		if _, err := verifyProgramPackage(root, file.SHA256); (err == nil) != want {
+			t.Fatalf("wanted valid=%t, got %v", want, err)
+		}
+	}
+	check(false)
+	name := "libstarry_prompt_compiler_ffi.so"
+	if runtime.GOOS == "darwin" {
+		name = "libstarry_prompt_compiler_ffi.dylib"
+	}
+	lib := write(name, []byte("compiler inventory fixture"))
+	inv.Compiler = &compilerReceipt{Version: 1, Provenance: "trusted_build_runtime_probe", Path: name, Size: lib.Size, SHA256: lib.SHA256, Revision: strings.Repeat("a", 40), Content: bytesDigest([]byte("source")), Build: build, ABI: "1", Schema: "starry-prompt-compiler-ffi-v1"}
+	slice := inv
+	slice.Files = []programFile{lib}
+	raw, err := json.Marshal(slice)
+	if err != nil {
+		t.Fatal(err)
+	}
+	inv.Files = append(inv.Files, lib, write("workspace-compiler-ffi.json", raw))
+	check(true)
+	inv.Compiler.Build = "0000000000000000"
+	check(false)
+	inv.Compiler.Build = build
+	inv.Compiler.ABI = "2"
+	check(false)
+	inv.Compiler.ABI = "1"
+	inv.Compiler.Revision = strings.Repeat("b", 40)
+	check(false)
+	inv.Compiler = nil
+	check(false)
 }
 
 func testNativePackage(t *testing.T, host string) (string, string) {

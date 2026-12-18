@@ -29,12 +29,66 @@ type programFile struct {
 }
 
 type programInventory struct {
-	Version      int            `json:"schema_version"`
-	Release      string         `json:"release"`
-	Platform     string         `json:"platform"`
-	Architecture string         `json:"architecture"`
-	Components   map[string]any `json:"components"`
-	Files        []programFile  `json:"files"`
+	Compiler     *compilerReceipt `json:"compiler_ffi_receipt,omitempty"`
+	Version      int              `json:"schema_version"`
+	Release      string           `json:"release"`
+	Platform     string           `json:"platform"`
+	Architecture string           `json:"architecture"`
+	Components   map[string]any   `json:"components"`
+	Files        []programFile    `json:"files"`
+}
+
+type compilerReceipt struct {
+	Version    int    `json:"schema_version"`
+	Provenance string `json:"provenance"`
+	Path       string `json:"path"`
+	SHA256     string `json:"sha256"`
+	Size       int64  `json:"size"`
+	Revision   string `json:"compiler_revision"`
+	Content    string `json:"compiler_content_sha256"`
+	Build      string `json:"core_build_id"`
+	ABI        string `json:"ffi_abi_version"`
+	Schema     string `json:"schema_digest"`
+}
+
+func validLowerHex(s string, length int) bool {
+	if len(s) != length || strings.ToLower(s) != s {
+		return false
+	}
+	_, err := hex.DecodeString(s)
+	return err == nil
+}
+
+func verifyCompilerInventory(directory string, inventory programInventory, listed map[string]programFile) error {
+	const manifest = "workspace-compiler-ffi.json"
+	fail := errors.New("Workspace compiler receipt or library differs from inventory")
+	data, _ := inventory.Components["data"].(map[string]any)
+	if componentVersion(data["conversation"], 1) {
+		// Released v1.1.0 installations predate the native compiler receipt.
+		if inventory.Compiler != nil || listed[manifest].Path != "" {
+			return fail
+		}
+		return nil
+	}
+	name := map[string]string{"linux": "libstarry_prompt_compiler_ffi.so", "macos": "libstarry_prompt_compiler_ffi.dylib", "windows": "starry_prompt_compiler_ffi.dll"}[inventory.Platform]
+	lib := listed[name]
+	r := inventory.Compiler
+	rust, _ := inventory.Components["rust"].(map[string]any)
+	if name == "" || r == nil || r.Version != 1 || r.Provenance != "trusted_build_runtime_probe" ||
+		r.Path != name || lib.Size <= 0 || lib.Executable || r.Size != lib.Size || r.SHA256 != lib.SHA256 ||
+		!validLowerHex(r.Revision, 40) || !validDigest(r.Content) || !validLowerHex(r.Build, 16) ||
+		r.Build != rust["native_compiler"] || r.ABI != "1" || r.Schema != "starry-prompt-compiler-ffi-v1" ||
+		listed[manifest].Size <= 0 || listed[manifest].Executable {
+		return fail
+	}
+	raw, err := smallRegular(filepath.Join(directory, manifest), 8<<20)
+	var slice programInventory
+	inventory.Files = []programFile{lib}
+	if err != nil || bytesDigest(raw) != listed[manifest].SHA256 ||
+		transport.DecodeInputBounded(raw, &slice, 8<<20) != nil || jsonDigest(slice) != jsonDigest(inventory) {
+		return fail
+	}
+	return nil
 }
 
 type installedPrograms struct {
@@ -77,11 +131,7 @@ func bytesDigest(value []byte) string {
 }
 
 func validDigest(value string) bool {
-	if len(value) != 64 || value != strings.ToLower(value) {
-		return false
-	}
-	_, err := hex.DecodeString(value)
-	return err == nil
+	return validLowerHex(value, 64)
 }
 
 func verifyNativeProgram(file string) error {
@@ -241,7 +291,7 @@ func verifyProgramPackage(directory, pin string) (programInventory, error) {
 			return inventory, errors.New("Workspace package lacks its explicit SQLite library")
 		}
 	}
-	return inventory, nil
+	return inventory, verifyCompilerInventory(directory, inventory, listed)
 }
 
 func compatibleLibraryComponents(components map[string]any) bool {
@@ -250,8 +300,17 @@ func compatibleLibraryComponents(components map[string]any) bool {
 		return false
 	}
 	data, ok := components["data"].(map[string]any)
-	return ok && len(data) == 4 && componentVersion(data["workspace"], 1) && componentVersion(data["conversation"], 1) &&
-		componentVersion(data["authoring"], 2) && componentVersion(data["resource_envelope"], 1)
+	if !ok || len(data) != 4 || !componentVersion(data["workspace"], 1) || !componentVersion(data["resource_envelope"], 1) {
+		return false
+	}
+	if componentVersion(data["conversation"], 1) && componentVersion(data["authoring"], 2) {
+		return true
+	}
+	agent, _ := components["agent"].(map[string]any)
+	rust, _ := components["rust"].(map[string]any)
+	build, _ := rust["native_compiler"].(string)
+	return componentVersion(data["conversation"], 2) && componentVersion(data["authoring"], 4) &&
+		componentVersion(agent["layout"], 2) && validLowerHex(build, 16)
 }
 
 func componentVersion(value any, version int) bool {
