@@ -41,7 +41,7 @@ func TestDraftImportStopsBeforeWriteWithoutAuthorityOrTrustedAttachment(t *testi
 			if err != nil {
 				t.Fatal(err)
 			}
-			_, err = c.ImportDraft(context.Background(), "fixture-grant", DraftIntent{"character", "json", "fixture-key"}, strings.NewReader("{}"), 2)
+			_, err = c.ImportDraft(context.Background(), "fixture-grant", DraftIntent{Type: "character", Format: "json", OperationID: "fixture-key"}, strings.NewReader("{}"), 2)
 			s.Close()
 			close(got)
 			if err == nil {

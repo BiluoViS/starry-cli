@@ -119,7 +119,7 @@ func TestDeviceCLIImportsDraftIntoStandaloneHost(t *testing.T) {
 	if err = os.WriteFile(source, card, 0600); err != nil {
 		t.Fatal(err)
 	}
-	args := []string{"import-draft", "--origin", cfg.Origin, "--workspace", cfg.WorkspaceID, "--instance", cfg.InstanceID, "--components", cfg.ComponentsDigest, "--grant-file", grantFile, "--type", "character", "--format", "json", "--input", source, "--operation-id", "isolated-terminal-card"}
+	args := []string{"import-draft", "--origin", cfg.Origin, "--workspace", cfg.WorkspaceID, "--instance", cfg.InstanceID, "--components", cfg.ComponentsDigest, "--grant-file", grantFile, "--type", "character", "--format", "json", "--input", source, "--operation-id", "isolated-terminal-card", "--include-embedded-worldbooks"}
 	invoke := func() (int, string, string) {
 		var out, logs bytes.Buffer
 		code := runDevice(ctx, args, &out, &logs)
@@ -174,7 +174,7 @@ func TestDeviceCLIImportsDraftIntoStandaloneHost(t *testing.T) {
 				Data  json.RawMessage `json:"data"`
 			} `json:"resources"`
 		}
-		fetch("library", &r)
+		fetch("library/export-snapshot", &r)
 		var roles, books, entries, links int
 		var bookID string
 		for _, v := range r.Resources {

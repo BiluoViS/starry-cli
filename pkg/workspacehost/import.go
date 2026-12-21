@@ -14,10 +14,13 @@ import (
 // ImportDraftLimit is the Workspace Host's staging limit, not a cloud upload limit.
 const ImportDraftLimit = 64 << 20
 
-type DraftIntent struct{ Type, Format, OperationID string }
+type DraftIntent struct {
+	Type, Format, OperationID string
+	ImportEmbeddedWorldbooks  bool
+}
 
 func (in DraftIntent) valid() bool {
-	if !intentKey.MatchString(in.OperationID) {
+	if !intentKey.MatchString(in.OperationID) || (in.ImportEmbeddedWorldbooks && in.Type != "character") {
 		return false
 	}
 	switch in.Type {
@@ -88,7 +91,7 @@ func (c *Client) ImportDraft(ctx context.Context, grant string, in DraftIntent, 
 		Attachment string `json:"attachment_id"`
 		Embedded   bool   `json:"import_embedded_worldbooks"`
 		Operation  string `json:"operation_id"`
-	}{in.Type, in.Format, attachment, true, in.OperationID}
+	}{in.Type, in.Format, attachment, in.ImportEmbeddedWorldbooks, in.OperationID}
 	body, err := json.Marshal(intent)
 	if err != nil {
 		return DraftReceipt{}, errors.New("cannot encode local draft intent")

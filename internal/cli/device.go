@@ -38,7 +38,8 @@ const deviceHelp = `Device library (no Starry cloud login):
   device backup-repair --origin URL --workspace ID --instance ID --components SHA256 [--grant-file ADMIN_FILE] --edition EXPECTED_SHA256 --input ABS_ARCHIVE --operation-id ID
   device backup-restore --workspace-root ABS_PRIVATE_DIRECTORY --credential-file ABS_WRITER_FILE --edition EXPECTED_SHA256 --input ABS_ARCHIVE --operation-id KEY
   device backup-verify --edition EXPECTED_SHA256 --input ABS_ARCHIVE (offline; no grant, install or restore)
-  device import-draft --origin URL --workspace ID --instance ID --components SHA256 [--grant-file WRITER_FILE] --type TYPE --format FORMAT --input ABS_FILE --operation-id KEY
+  device preview-import --input ABS_FILE [--type character|worldbook|skill|collection] (offline; no device or credentials)
+  device import-draft --origin URL --workspace ID --instance ID --components SHA256 [--grant-file WRITER_FILE] --type TYPE --format FORMAT --input ABS_FILE --operation-id KEY [--include-embedded-worldbooks]
   device source-graph --workspace-root ABS_PRIVATE_DIRECTORY --credential-file ABS_READER_FILE --id RESOURCE_ID
   device freeze --workspace-root ABS_PRIVATE_DIRECTORY --credential-file ABS_WRITER_FILE --id RESOURCE_ID --expected-revision GRAPH_SHA256 --operation-id KEY
   device copy-to-draft --workspace-root ABS_PRIVATE_DIRECTORY --credential-file ABS_WRITER_FILE --edition SHA256 --operation-id KEY
@@ -74,6 +75,9 @@ func runDevice(ctx context.Context, args []string, out, stderr io.Writer) int {
 		return 0
 	}
 	action := args[0]
+	if action == "preview-import" {
+		return previewDeviceImport(ctx, args[1:], out, stderr, formatHost)
+	}
 	if action == "backup-verify" {
 		return verifyBackup(ctx, args[1:], out, stderr)
 	}
@@ -142,6 +146,7 @@ func runDevice(ctx context.Context, args []string, out, stderr io.Writer) int {
 	if action == "import-draft" {
 		f.StringVar(&draft.Type, "type", "", "")
 		f.StringVar(&draft.Format, "format", "", "")
+		f.BoolVar(&draft.ImportEmbeddedWorldbooks, "include-embedded-worldbooks", false, "Explicitly include character card worldbooks")
 		f.StringVar(&draft.OperationID, "operation-id", "", "")
 		f.StringVar(&draftInput, "input", "", "")
 	}
