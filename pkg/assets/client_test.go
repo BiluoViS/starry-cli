@@ -122,3 +122,41 @@ func TestSDKLineageUsesSingleBoundedReadAndPreservesCursorErrors(t *testing.T) {
 		t.Fatal("machine entry limit exceeded 20")
 	}
 }
+
+func TestSDKReadingPagePolicyFollowsEndpoint(t *testing.T) {
+	const revision = "12345678-1234-4234-8234-123456789abc"
+	for _, tt := range []struct {
+		name, action, args, data string
+		valid                    bool
+	}{
+		{"search exhausted", "assets_search", `{"type":"all"}`, `{"items":[],"page":{"hasMore":false,"nextCursor":"","endReason":"exhausted"}}`, true},
+		{"search empty", "assets_search", `{"type":"all"}`, `{"items":[],"page":{"hasMore":false,"nextCursor":"","endReason":"empty"}}`, true},
+		{"revision summary", "assets_get_revision", `{"type":"character","owner":"1000","slug":"dragon"}`, `{"revision":{}}`, true},
+		{"media delivery", "assets_get_package", `{"type":"character","owner":"1000","slug":"dragon","group":"delivery","revision":"` + revision + `","fileRefId":"` + revision + `"}`, `{"fileRefId":"` + revision + `"}`, true},
+		{"package without page", "assets_get_package", `{"type":"character","owner":"1000","slug":"dragon"}`, `{"items":[]}`, false},
+		{"suggestion summary", "assets_get_suggestion", `{"type":"character","owner":"1000","slug":"dragon","suggestionId":"` + revision + `"}`, `{"suggestionId":"` + revision + `"}`, true},
+		{"suggestion content without page", "assets_get_suggestion", `{"type":"character","owner":"1000","slug":"dragon","suggestionId":"` + revision + `","side":"base"}`, `{"items":[]}`, false},
+		{"inbox summary", "assets_get_inbox", `{}`, `{"unreadCount":0}`, true},
+		{"notifications without page", "assets_list_notifications", `{}`, `{"items":[]}`, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Write([]byte(`{"success":true,"data":` + tt.data + `}`))
+			}))
+			defer server.Close()
+			client, _ := transport.NewClient(transport.Config{BackendURL: server.URL})
+			call := Call
+			if IsCollaboration(tt.action) {
+				call = Collaboration
+			}
+			out, err := call(context.Background(), client, "delegated", tt.action, json.RawMessage(tt.args))
+			if tt.valid {
+				if err != nil || string(out["data"].(json.RawMessage)) != tt.data {
+					t.Fatalf("response changed: %v, %v", out, err)
+				}
+			} else if api, ok := err.(*transport.APIError); !ok || api.Code != "invalid_page" || out != nil {
+				t.Fatalf("expected invalid_page, got %v, %v", out, err)
+			}
+		})
+	}
+}

@@ -75,7 +75,18 @@ func readBounded(reader io.Reader, max int64) ([]byte, error) {
 	return data, nil
 }
 
+var errCredentialPrivacy = errors.New("credential config requires mode 0600 or a private Windows ACL")
+
 func readFile(path string, max int64, private bool) ([]byte, error) {
+	// State files, task cursors and progress files keep their existing
+	// platform policy. Credentials always use a file-handle check below.
+	if private && runtime.GOOS != "windows" {
+		return readCheckedFile(path, max, credentialFilePrivate)
+	}
+	return readCheckedFile(path, max, nil)
+}
+
+func readCheckedFile(path string, max int64, private func(*os.File, os.FileInfo) bool) ([]byte, error) {
 	file, err := os.Open(path)
 	if err != nil {
 		return nil, errors.New("cannot open input file")
@@ -85,8 +96,8 @@ func readFile(path string, max int64, private bool) ([]byte, error) {
 	if err != nil || !info.Mode().IsRegular() {
 		return nil, errors.New("input must be a regular file")
 	}
-	if private && runtime.GOOS != "windows" && info.Mode().Perm()&0077 != 0 {
-		return nil, errors.New("credential config requires mode 0600")
+	if private != nil && !private(file, info) {
+		return nil, errCredentialPrivacy
 	}
 	return readBounded(file, max)
 }
@@ -94,7 +105,7 @@ func readFile(path string, max int64, private bool) ([]byte, error) {
 func readConfig(path string) (config, error) {
 	var cfg config
 	if path != "" {
-		raw, err := readFile(path, 16<<10, true)
+		raw, err := readCheckedFile(path, 16<<10, credentialFilePrivate)
 		if err != nil {
 			return cfg, err
 		}

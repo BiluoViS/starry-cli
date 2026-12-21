@@ -15,7 +15,7 @@ import (
 
 type SearchInput struct {
 	Type    string   `json:"type,omitempty" jsonschema:"character, worldbook, skill, collection or all; all returns only granted types"`
-	Keyword string   `json:"keyword,omitempty" jsonschema:"Optional metadata keyword, up to 128 Unicode scalars. Chinese segmented terms use AND. Results are updated_at descending then ID descending, not relevance ranking."`
+	Keyword string   `json:"keyword,omitempty" jsonschema:"Optional metadata keyword, up to 128 Unicode scalars. Public keyword results are relevance ranked; inspect the returned sort and ranking."`
 	Tags    []string `json:"tags,omitempty" jsonschema:"All required tags, at most ten"`
 	Author  string   `json:"author,omitempty" jsonschema:"Exact owner decimal UID string"`
 	Limit   *int     `json:"limit,omitempty" jsonschema:"1-20, default 10"`
@@ -154,6 +154,7 @@ func PackagePath(in PackageInput) (string, error) {
 func Call(ctx context.Context, client *transport.Client, token, name string, data json.RawMessage) (map[string]any, error) {
 	var path string
 	var err error
+	readResult := transport.ReadingResult
 	switch name {
 	case "assets_get_delivery_fact":
 		var in DeliveryFactInput
@@ -166,12 +167,14 @@ func Call(ctx context.Context, client *transport.Client, token, name string, dat
 		}
 		return map[string]any{"data": fact}, nil
 	case "assets_search":
+		readResult = transport.ReadingObjectResult
 		var in SearchInput
 		err = transport.DecodeInput(data, &in)
 		if err == nil {
 			path, err = SearchPath(in)
 		}
 	case "assets_get_revision":
+		readResult = transport.ReadingObjectResult
 		var in ResourceInput
 		err = transport.DecodeInput(data, &in)
 		if err == nil {
@@ -185,6 +188,9 @@ func Call(ctx context.Context, client *transport.Client, token, name string, dat
 		err = transport.DecodeInput(data, &in)
 		if err == nil {
 			path, err = PackagePath(in)
+			if in.Group == "delivery" {
+				readResult = transport.ReadingObjectResult
+			}
 		}
 	case "assets_list_revisions":
 		var in HistoryInput
@@ -242,5 +248,5 @@ func Call(ctx context.Context, client *transport.Client, token, name string, dat
 	if err != nil {
 		return nil, err
 	}
-	return transport.ReadingResult(client.Request(ctx, "GET", path, token, nil))
+	return readResult(client.Request(ctx, "GET", path, token, nil))
 }

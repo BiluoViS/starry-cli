@@ -95,6 +95,38 @@ func TestTransportAllowsEmbeddedDotsAndRejectsTraversalSegments(t *testing.T) {
 	}
 }
 
+func TestReadingProtocolGenerationOnNegotiatedRoutesOnly(t *testing.T) {
+	for _, tt := range []struct{ method, path, protocol string }{
+		{"GET", "/api/v1/reading/assets?type=all&cursor=next", "1"},
+		{"GET", "/api/v1/community/posts?limit=1", "1"},
+		{"GET", "/api/v1/community/search?keyword=fixture", "1"},
+		{"GET", "/api/v1/reading/assets/character/1000/example", ""},
+		{"GET", "/api/v1/community/posts/article/1", ""},
+		{"GET", "/api/v1/reading/catalog/characters", ""},
+		{"POST", "/api/v1/community/posts", ""},
+	} {
+		t.Run(tt.method+" "+tt.path, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				headers := r.Header.Values("X-Starry-Read-Protocol")
+				if tt.protocol == "" && len(headers) != 0 || tt.protocol != "" && (len(headers) != 1 || headers[0] != tt.protocol) {
+					w.WriteHeader(http.StatusUpgradeRequired)
+					w.Write([]byte(`{"success":false,"error":{"code":"client_upgrade_required"}}`))
+					return
+				}
+				w.Write([]byte(`{"success":true,"data":{}}`))
+			}))
+			defer server.Close()
+			client, err := NewClient(Config{BackendURL: server.URL})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := client.Request(t.Context(), tt.method, tt.path, "token", nil); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
 func TestTransportCanceledRequestClosesUpstreamWithoutRetry(t *testing.T) {
 	for _, partialBody := range []bool{false, true} {
 		name := "waiting_for_headers"

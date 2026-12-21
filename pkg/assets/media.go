@@ -50,7 +50,7 @@ func media(ctx context.Context, client *transport.Client, token, name string, ra
 	}
 	switch name {
 	case "assets_get_upload":
-		return transport.ReadingResult(client.Request(ctx, "GET", "/api/v1/authoring/cas/assets?"+url.Values{
+		return transport.ReadingObjectResult(client.Request(ctx, "GET", "/api/v1/authoring/cas/assets?"+url.Values{
 			"requestKey": {in.RequestKey}, "sha256": {in.SHA256}}.Encode(), token, nil))
 	case "assets_prepare_upload":
 		if in.Ticket != "" || in.Receipt != "" {
@@ -174,10 +174,10 @@ func Download(ctx context.Context, client *transport.Client, token string, in Do
 			return nil, err
 		}
 		var target struct {
-			Hash, Href string
-			AssetID    string `json:"assetId"`
+			Hash, Href, Role string
+			AssetID          string `json:"assetId"`
 		}
-		if json.Unmarshal(raw, &target) != nil || !UUID.MatchString(target.AssetID) {
+		if json.Unmarshal(raw, &target) != nil || target.Role != in.MediaRole || !UUID.MatchString(target.AssetID) {
 			return nil, errors.New("invalid media delivery")
 		}
 		digest, href = target.Hash, target.Href
@@ -188,51 +188,65 @@ func Download(ctx context.Context, client *transport.Client, token string, in Do
 		}
 		base := "/api/v1/reading/assets/" + in.Type + "/" + url.PathEscape(in.Owner) + "/" + url.PathEscape(in.Slug) + "/media"
 		cursor := ""
-		found := false
+		seen := map[string]bool{}
+		assetID := ""
 		for page := 0; page < 512; page++ {
 			raw, err := client.Request(ctx, "GET", base+"?"+url.Values{"revision": {in.Revision}, "cursor": {cursor}}.Encode(), token, nil)
 			if err != nil {
 				return nil, err
 			}
-			var files struct {
-				Items []struct {
-					ID   string `json:"file_ref_id"`
-					Hash string `json:"sha256"`
-					Type string `json:"mime_type"`
-				} `json:"items"`
-				Page struct {
-					HasMore bool   `json:"hasMore"`
-					Next    string `json:"nextCursor"`
-				} `json:"page"`
+			next, err := transport.ReadingPageCursor(raw)
+			if err != nil {
+				return nil, err
 			}
-			if json.Unmarshal(raw, &files) != nil {
+			if seen[next] {
+				return nil, errors.New("invalid media continuation")
+			}
+			var files struct {
+				Revision struct {
+					ID string `json:"revision_id"`
+				} `json:"revision"`
+				Items []struct {
+					ID      string `json:"file_ref_id"`
+					AssetID string `json:"media_asset_id"`
+					Hash    string `json:"sha256"`
+					Type    string `json:"mime_type"`
+				} `json:"items"`
+			}
+			if json.Unmarshal(raw, &files) != nil || files.Items == nil || files.Revision.ID != in.Revision {
 				return nil, errors.New("invalid media list")
 			}
 			for _, file := range files.Items {
 				if file.ID == in.FileRefID {
-					digest, mimeType, found = file.Hash, file.Type, true
+					if !UUID.MatchString(file.AssetID) || !MediaHash.MatchString(file.Hash) || file.Type == "" {
+						return nil, errors.New("invalid media file identity")
+					}
+					digest, mimeType, assetID = file.Hash, file.Type, file.AssetID
+					break
 				}
 			}
-			if found || !files.Page.HasMore {
+			if assetID != "" {
 				break
 			}
-			if files.Page.Next == "" || files.Page.Next == cursor {
-				return nil, errors.New("invalid media continuation")
+			if next == "" {
+				return nil, errors.New("media reference not in fixed revision")
 			}
-			cursor = files.Page.Next
+			seen[next] = true
+			cursor = next
 		}
-		if !found {
-			return nil, errors.New("media reference not in fixed revision")
+		if assetID == "" {
+			return nil, errors.New("media pagination exceeds limit")
 		}
 		raw, err := client.Request(ctx, "GET", base+"/"+in.FileRefID+"?revision="+in.Revision, token, nil)
 		if err != nil {
 			return nil, err
 		}
 		var target struct {
-			Href      string
-			FileRefID string `json:"fileRefId"`
+			Href         string
+			FileRefID    string `json:"fileRefId"`
+			MediaAssetID string `json:"mediaAssetId"`
 		}
-		if json.Unmarshal(raw, &target) != nil || target.FileRefID != in.FileRefID {
+		if json.Unmarshal(raw, &target) != nil || target.FileRefID != in.FileRefID || target.MediaAssetID != assetID {
 			return nil, errors.New("invalid media delivery")
 		}
 		href = target.Href
@@ -323,7 +337,9 @@ func DownloadURL(ctx context.Context, client *transport.Client, href, digest, me
 	defer os.Remove(f.Name())
 	defer f.Close()
 	req, _ := http.NewRequestWithContext(ctx, "GET", href, nil)
-	resp, err := client.HTTPClient().Do(req)
+	delivery := *client.HTTPClient()
+	delivery.Jar = nil
+	resp, err := delivery.Do(req)
 	if err != nil {
 		return transport.NewAPIError(503, "upstream_unavailable")
 	}

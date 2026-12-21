@@ -56,9 +56,11 @@ func Call(ctx context.Context, client *transport.Client, token, name string, dat
 	var path string
 	var q url.Values
 	var err error
+	readResult := transport.ReadingResult
 	base := "/api/v1/reading/catalog/"
 	switch name {
 	case "catalog_check_use_access", "catalog_check_edit_access":
+		readResult = transport.ReadingObjectResult
 		var in UseAccessInput
 		err = transport.DecodeInput(data, &in)
 		resource := map[string]string{"character": "characters", "worldbook": "worldbooks",
@@ -106,6 +108,7 @@ func Call(ctx context.Context, client *transport.Client, token, name string, dat
 			path = base + "collections/" + in.ID
 		}
 		if in.MediaRole != "" {
+			readResult = transport.ReadingObjectResult
 			switch in.MediaRole {
 			case "avatar", "cover", "illustration", "background":
 			default:
@@ -165,5 +168,5 @@ func Call(ctx context.Context, client *transport.Client, token, name string, dat
 	if err != nil {
 		return nil, err
 	}
-	return transport.ReadingResult(client.Request(ctx, "GET", path+"?"+q.Encode(), token, nil))
+	return readResult(client.Request(ctx, "GET", path+"?"+q.Encode(), token, nil))
 }

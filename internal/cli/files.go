@@ -701,11 +701,6 @@ type contentField struct {
 	Encoding string `json:"encoding"`
 	Length   int    `json:"length"`
 }
-type filePage struct {
-	Next string `json:"nextCursor"`
-	More bool   `json:"hasMore"`
-	End  string `json:"endReason"`
-}
 
 // Reassemble selected fields using Unicode offsets; never accept a prefix as
 // valid JSON or stitch data from two different workspace versions.
@@ -716,14 +711,23 @@ func readContent(ctx context.Context, client *transport.Client, token, path stri
 	fields := []contentField{}
 	texts := map[string]string{}
 	var metadata map[string]any
-	var version, revision string
+	var id, version, revision string
+	var entityVersion int64
 	total := 0
 	cursor := ""
+	cursors := map[string]bool{}
 	for page := 0; page < 8192; page++ {
 		q.Set("cursor", cursor)
 		raw, err := client.Request(ctx, "GET", path+"?"+q.Encode(), token, nil)
 		if err != nil {
 			return nil, nil, err
+		}
+		next, err := transport.ReadingPageCursor(raw)
+		if err != nil {
+			return nil, nil, err
+		}
+		if cursors[next] {
+			return nil, nil, errors.New("invalid field continuation")
 		}
 		var data struct {
 			Fields []contentField `json:"fields"`
@@ -732,19 +736,23 @@ func readContent(ctx context.Context, client *transport.Client, token, path stri
 				Offset int    `json:"offset"`
 				Text   string `json:"text"`
 			} `json:"items"`
-			Page filePage `json:"page"`
 		}
 		var meta map[string]any
-		if json.Unmarshal(raw, &data) != nil || json.Unmarshal(raw, &meta) != nil {
+		if json.Unmarshal(raw, &data) != nil || data.Fields == nil || data.Items == nil || json.Unmarshal(raw, &meta) != nil {
 			return nil, nil, errors.New("invalid field response")
 		}
 		if page == 0 {
 			fields, metadata = data.Fields, meta
 			version, revision = text(meta["readingVersion"]), text(asObject(meta["revision"])["revision_id"])
+			id, entityVersion = text(meta["id"]), integer(meta["version"])
+			if version == "" && revision == "" {
+				return nil, nil, errors.New("missing content version")
+			}
 			if len(fields) > 128 {
 				return nil, nil, errors.New("too many fields")
 			}
-		} else if !reflect.DeepEqual(fields, data.Fields) || version != text(meta["readingVersion"]) ||
+		} else if !reflect.DeepEqual(fields, data.Fields) || id != text(meta["id"]) || entityVersion != integer(meta["version"]) ||
+			version != text(meta["readingVersion"]) ||
 			revision != text(asObject(meta["revision"])["revision_id"]) {
 			return nil, nil, errors.New("content changed during export")
 		}
@@ -759,10 +767,7 @@ func readContent(ctx context.Context, client *transport.Client, token, path stri
 			}
 			texts[s.Path] += s.Text
 		}
-		if !data.Page.More {
-			if data.Page.Next != "" || data.Page.End != "complete" {
-				return nil, nil, errors.New("invalid field termination")
-			}
+		if next == "" {
 			out := map[string]any{}
 			for _, f := range fields {
 				if utf8.RuneCountInString(texts[f.Path]) != f.Length {
@@ -782,10 +787,8 @@ func readContent(ctx context.Context, client *transport.Client, token, path stri
 			}
 			return metadata, out, nil
 		}
-		if data.Page.Next == "" || data.Page.Next == cursor {
-			return nil, nil, errors.New("invalid field continuation")
-		}
-		cursor = data.Page.Next
+		cursors[next] = true
+		cursor = next
 	}
 	return nil, nil, errors.New("field pagination exceeds limit")
 }
@@ -795,7 +798,8 @@ func readCollection(ctx context.Context, client *transport.Client, token, path s
 		q = url.Values{}
 	}
 	items := []map[string]any{}
-	cursor, pinned := "", ""
+	cursor := ""
+	cursors := map[string]bool{}
 	seen := map[string]bool{}
 	for page := 0; page < 512; page++ {
 		q.Set("cursor", cursor)
@@ -803,23 +807,26 @@ func readCollection(ctx context.Context, client *transport.Client, token, path s
 		if err != nil {
 			return nil, err
 		}
+		next, err := transport.ReadingPageCursor(raw)
+		if err != nil {
+			return nil, err
+		}
+		if cursors[next] {
+			return nil, errors.New("invalid collection continuation")
+		}
 		var data struct {
 			Items          []map[string]any `json:"items"`
-			Page           filePage         `json:"page"`
 			ReadingVersion string           `json:"readingVersion"`
 			Revision       map[string]any   `json:"revision"`
 		}
-		if json.Unmarshal(raw, &data) != nil {
+		if json.Unmarshal(raw, &data) != nil || data.Items == nil {
 			return nil, errors.New("invalid collection")
 		}
 		current := data.ReadingVersion
 		if current == "" {
 			current = text(data.Revision["revision_id"])
 		}
-		if page == 0 {
-			pinned = current
-		}
-		if current != pinned || version != "" && current != version {
+		if current == "" || current != version {
 			return nil, errors.New("collection changed during export")
 		}
 		for _, item := range data.Items {
@@ -836,16 +843,11 @@ func readCollection(ctx context.Context, client *transport.Client, token, path s
 			seen[identity] = true
 			items = append(items, item)
 		}
-		if !data.Page.More {
-			if data.Page.Next != "" || data.Page.End != "complete" {
-				return nil, errors.New("incomplete collection")
-			}
+		if next == "" {
 			return items, nil
 		}
-		if data.Page.Next == "" || data.Page.Next == cursor {
-			return nil, errors.New("invalid collection continuation")
-		}
-		cursor = data.Page.Next
+		cursors[next] = true
+		cursor = next
 	}
 	return nil, errors.New("collection pagination exceeds limit")
 }
@@ -878,8 +880,12 @@ func exportFile(ctx context.Context, client *transport.Client, token, kind strin
 		path := filepath.Join(stage, hash)
 		if !mediaHashes[hash] {
 			download.Output = path
-			if _, err := assets.Download(ctx, client, token, download); err != nil {
+			result, err := assets.Download(ctx, client, token, download)
+			if err != nil {
 				return err
+			}
+			if text(asObject(result["data"])["sha256"]) != hash {
+				return errors.New("original media changed during export")
 			}
 			graph.Media = append(graph.Media, map[string]any{"sha256": hash, "mediaType": mime, "file": path})
 			mediaHashes[hash] = true
@@ -923,6 +929,9 @@ func exportFile(ctx context.Context, client *transport.Client, token, kind strin
 		if err != nil {
 			return nil, err
 		}
+		if text(meta["id"]) != id || text(meta["readingVersion"]) == "" {
+			return nil, errors.New("workspace resource identity or version is missing or changed")
+		}
 		if values["acquisition_access"] == "read_only" {
 			return nil, errors.New("read-only acquired content cannot be exported; use a reference package")
 		}
@@ -936,15 +945,23 @@ func exportFile(ctx context.Context, client *transport.Client, token, kind strin
 			graph.AcquisitionOrigins[id] = origin
 		}
 		if t == "worldbook" {
-			entries, err := readCollection(ctx, client, token, path+"/entries", nil, "")
+			version := text(meta["readingVersion"])
+			entries, err := readCollection(ctx, client, token, path+"/entries", nil, version)
 			if err != nil {
 				return nil, err
 			}
 			full := []any{}
 			for _, entry := range entries {
-				_, fields, err := readContent(ctx, client, token, path+"/entries/"+text(entry["id"]), nil)
+				entryID := text(entry["id"])
+				if !assets.UUID.MatchString(entryID) {
+					return nil, errors.New("invalid worldbook entry identity")
+				}
+				entryMeta, fields, err := readContent(ctx, client, token, path+"/entries/"+entryID, nil)
 				if err != nil {
 					return nil, err
+				}
+				if text(entryMeta["readingVersion"]) != version || text(entryMeta["id"]) != entryID {
+					return nil, errors.New("worldbook entry changed during export")
 				}
 				full = append(full, fields)
 			}
@@ -976,7 +993,7 @@ func exportFile(ctx context.Context, client *transport.Client, token, kind strin
 			} else {
 				graph.Characters = append(graph.Characters, values)
 			}
-			bindings, err := readCollection(ctx, client, token, path+"/bindings", nil, "")
+			bindings, err := readCollection(ctx, client, token, path+"/bindings", nil, text(meta["readingVersion"]))
 			if err != nil {
 				return nil, err
 			}
@@ -1038,10 +1055,11 @@ func exportFile(ctx context.Context, client *transport.Client, token, kind strin
 		if err != nil {
 			return nil, err
 		}
-		address.Revision = text(asObject(meta["revision"])["revision_id"])
-		if !assets.UUID.MatchString(address.Revision) {
+		resolved := text(asObject(meta["revision"])["revision_id"])
+		if !assets.UUID.MatchString(resolved) || address.Revision != "" && address.Revision != resolved {
 			return nil, errors.New("export requires fixed revision")
 		}
+		address.Revision = resolved
 		id := text(asObject(meta["asset"])["repository_id"])
 		if id == "" {
 			return nil, errors.New("invalid published identity")
@@ -1140,9 +1158,12 @@ func exportFile(ctx context.Context, client *transport.Client, token, kind strin
 			for _, e := range entries {
 				entryPath, _ := assets.PackagePath(assets.PackageInput{ResourceInput: address, Profile: "full_package", Group: "entry", EntryOrdinal: int(integer(e["ordinal"]))})
 				u, _ := url.Parse(entryPath)
-				_, fields, err := readContent(ctx, client, token, u.Path, u.Query())
+				entryMeta, fields, err := readContent(ctx, client, token, u.Path, u.Query())
 				if err != nil {
 					return nil, err
+				}
+				if text(asObject(entryMeta["revision"])["revision_id"]) != address.Revision {
+					return nil, errors.New("published entry revision changed during export")
 				}
 				full = append(full, fields)
 			}
