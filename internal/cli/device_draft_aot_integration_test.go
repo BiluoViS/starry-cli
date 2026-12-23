@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"testing"
 	"time"
 
@@ -119,7 +120,15 @@ func TestDeviceCLIImportsDraftIntoStandaloneHost(t *testing.T) {
 	if err = os.WriteFile(source, card, 0600); err != nil {
 		t.Fatal(err)
 	}
-	args := []string{"import-draft", "--origin", cfg.Origin, "--workspace", cfg.WorkspaceID, "--instance", cfg.InstanceID, "--components", cfg.ComponentsDigest, "--grant-file", grantFile, "--type", "character", "--format", "json", "--input", source, "--operation-id", "isolated-terminal-card", "--include-embedded-worldbooks"}
+	cap, err := client.DraftImportTarget(ctx, grant)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pinned := []string{"--origin", cfg.Origin, "--workspace", cfg.WorkspaceID, "--instance", cfg.InstanceID, "--components", cfg.ComponentsDigest, "--grant-file", grantFile}
+	confirmed := []string{"--library-key", cap.LibraryKey, "--generation", strconv.FormatInt(cap.Generation, 10), "--target-revision", strconv.FormatInt(cap.Revision, 10),
+		"--sha256", fmt.Sprintf("%x", sha256.Sum256(card)), "--size", strconv.Itoa(len(card)), "--type", "character", "--format", "json",
+		"--operation-id", "isolated-terminal-card", "--include-embedded-worldbooks"}
+	args := append(append(append([]string{"import-draft"}, pinned...), confirmed...), "--input", source, "--confirm-device-import")
 	invoke := func() (int, string, string) {
 		var out, logs bytes.Buffer
 		code := runDevice(ctx, args, &out, &logs)
@@ -215,11 +224,20 @@ func TestDeviceCLIImportsDraftIntoStandaloneHost(t *testing.T) {
 		}
 	}
 	check()
-	spoof := fmt.Sprintf(`{"operation_id":"test-authority-fields","resource_type":"character","format":"json","attachment_id":"%x","expected_account_id":"1","delivery_receipt":"invented"}`, sha256.Sum256(card))
-	resp := request(http.MethodPost, "library/import", bytes.NewBufferString(spoof))
+	// Read the existing operation after its import changed the library revision.
+	var checked, checkLog bytes.Buffer
+	status := append(append([]string{"import-status"}, pinned...), confirmed...)
+	if runDevice(ctx, status, &checked, &checkLog) != 0 {
+		t.Fatalf("original import status: %s", &checkLog)
+	}
+	var original workspacehost.DraftReadback
+	if json.Unmarshal(checked.Bytes(), &original) != nil || original.Result == nil || original.Result.ID != receipt.ID {
+		t.Fatal("status did not read the single original operation")
+	}
+	resp := request(http.MethodPost, "library/import", bytes.NewBufferString("{}"))
 	_ = resp.Body.Close()
-	if resp.StatusCode != 400 {
-		t.Fatalf("authority fields rejected with status %d, expected 400", resp.StatusCode)
+	if resp.StatusCode != 404 && resp.StatusCode != 410 {
+		t.Fatalf("legacy import route must be retired, status %d", resp.StatusCode)
 	}
 	check()
 	stop()
@@ -232,21 +250,17 @@ func TestDeviceCLIImportsDraftIntoStandaloneHost(t *testing.T) {
 		t.Fatalf("host identity changed across restart: %v vs %v", cfg, restarted)
 	}
 	code, replay, logs := invoke()
-	if code != 0 || raw != replay {
-		t.Fatalf("same operation after cold start did not replay: %s", logs)
+	if code == 0 || replay != "" {
+		t.Fatalf("old Host generation was unexpectedly replayed: %s", logs)
 	}
-	changed := bytes.Replace(card, []byte("夜间灯塔"), []byte("全新的灯塔"), 1)
-	if err = os.WriteFile(source, changed, 0600); err != nil {
-		t.Fatal(err)
+	checked.Reset()
+	checkLog.Reset()
+	if runDevice(ctx, status, &checked, &checkLog) != 0 {
+		t.Fatalf("original receipt after restart: %s", &checkLog)
 	}
-	code, rejected, logs := invoke()
-	var conflict struct {
-		Error struct {
-			Code string `json:"code"`
-		} `json:"error"`
-	}
-	if code == 0 || rejected != "" || json.Unmarshal([]byte(logs), &conflict) != nil || conflict.Error.Code != "operation_conflict" {
-		t.Fatalf("changed input must conflict under the existing operation ID: %s", logs)
+	var recovered workspacehost.DraftReadback
+	if json.Unmarshal(checked.Bytes(), &recovered) != nil || recovered.Result == nil || recovered.Result.ID != receipt.ID {
+		t.Fatal("restart did not preserve the original read-only receipt")
 	}
 	check()
 }

@@ -39,7 +39,11 @@ const deviceHelp = `Device library (no Starry cloud login):
   device backup-restore --workspace-root ABS_PRIVATE_DIRECTORY --credential-file ABS_WRITER_FILE --edition EXPECTED_SHA256 --input ABS_ARCHIVE --operation-id KEY
   device backup-verify --edition EXPECTED_SHA256 --input ABS_ARCHIVE (offline; no grant, install or restore)
   device preview-import --input ABS_FILE [--type character|worldbook|skill|collection] (offline; no device or credentials)
-  device import-draft --origin URL --workspace ID --instance ID --components SHA256 [--grant-file WRITER_FILE] --type TYPE --format FORMAT --input ABS_FILE --operation-id KEY [--include-embedded-worldbooks]
+  device import-target --origin URL --workspace ID --instance ID --components SHA256 [--grant-file WRITER_FILE]
+  device import-draft [same pinned Host and writer grant] --library-key local --generation N --target-revision R --type TYPE --format FORMAT --input ABS_FILE --size BYTES --sha256 SHA256 --operation-id KEY --confirm-device-import [--include-embedded-worldbooks]
+  device import-status [same pinned Host and writer grant] --library-key local --generation N --target-revision R --type TYPE --format FORMAT --size BYTES --sha256 SHA256 --operation-id KEY [--include-embedded-worldbooks]
+Import requires offline preview and capability review before confirmation. Status
+reads the original operation without file access or a refreshed target revision.
   device source-graph --workspace-root ABS_PRIVATE_DIRECTORY --credential-file ABS_READER_FILE --id RESOURCE_ID
   device freeze --workspace-root ABS_PRIVATE_DIRECTORY --credential-file ABS_WRITER_FILE --id RESOURCE_ID --expected-revision GRAPH_SHA256 --operation-id KEY
   device copy-to-draft --workspace-root ABS_PRIVATE_DIRECTORY --credential-file ABS_WRITER_FILE --edition SHA256 --operation-id KEY
@@ -91,7 +95,7 @@ func runDevice(ctx context.Context, args []string, out, stderr io.Writer) int {
 	if action == "local-pair" || action == "local-renew" || action == "local-revoke" || action == "local-reference-authority" {
 		return runLocalPair(ctx, args, out, stderr)
 	}
-	if action != "pair" && action != "list" && action != "manifest" && action != "blob" && action != "backup-export" && action != "backup-repair" && action != "backup-restore" && action != "install" && action != "import-draft" &&
+	if action != "pair" && action != "list" && action != "manifest" && action != "blob" && action != "backup-export" && action != "backup-repair" && action != "backup-restore" && action != "install" && action != "import-draft" && action != "import-target" && action != "import-status" &&
 		action != "source-graph" && action != "freeze" && action != "copy-to-draft" && action != "operation" && action != "operation-cancel" &&
 		action != "reference-register" && action != "reference-release" && action != "removal-preview" && action != "edition-remove" {
 		return report(stderr, errors.New("unknown device action"))
@@ -143,12 +147,20 @@ func runDevice(ctx context.Context, args []string, out, stderr io.Writer) int {
 	if action == "freeze" || action == "copy-to-draft" || action == "operation" || action == "operation-cancel" || action == "backup-restore" || action == "backup-repair" {
 		f.StringVar(&fixed.OperationID, "operation-id", "", "")
 	}
-	if action == "import-draft" {
+	if action == "import-draft" || action == "import-status" {
+		f.StringVar(&draft.Target.LibraryKey, "library-key", "", "original device library")
+		f.Int64Var(&draft.Target.Generation, "generation", -1, "original Host generation")
+		f.Int64Var(&draft.Target.Revision, "target-revision", -1, "original library revision")
+		f.Int64Var(&draft.Size, "size", 0, "confirmed source size")
+		f.StringVar(&draft.SHA256, "sha256", "", "digest from offline preview")
 		f.StringVar(&draft.Type, "type", "", "")
 		f.StringVar(&draft.Format, "format", "", "")
 		f.BoolVar(&draft.ImportEmbeddedWorldbooks, "include-embedded-worldbooks", false, "Explicitly include character card worldbooks")
 		f.StringVar(&draft.OperationID, "operation-id", "", "")
-		f.StringVar(&draftInput, "input", "", "")
+		if action == "import-draft" {
+			f.StringVar(&draftInput, "input", "", "")
+			f.BoolVar(&draft.Confirmed, "confirm-device-import", false, "Confirm this exact device, library and selection; no official upload")
+		}
 	}
 	if action == "install" {
 		f.StringVar(&install.OperationID, "operation-id", "", "")
@@ -169,6 +181,19 @@ func runDevice(ctx context.Context, args []string, out, stderr io.Writer) int {
 	}
 	if err := f.Parse(args[1:]); err != nil || f.NArg() != 0 {
 		return report(stderr, errors.New("invalid device options; do not pass credentials as arguments"))
+	}
+	if action == "import-target" || action == "import-status" || action == "import-draft" {
+		if *localFile != "" || *localRoot != "" {
+			return report(stderr, errors.New("import requires explicit Host identity and the original writer grant; renewal is not supported"))
+		}
+		if action == "import-draft" && !draft.Confirmed {
+			return report(stderr, errors.New("review the original device, library revision and offline preview before --confirm-device-import"))
+		}
+		if action != "import-target" {
+			draft.Target.Version = 1
+			draft.Target.WorkspaceID = cfg.WorkspaceID
+			draft.Target.DeviceID = cfg.InstanceID
+		}
 	}
 	var archive *os.File
 	var archiveSize int64
@@ -270,6 +295,20 @@ func runDevice(ctx context.Context, args []string, out, stderr io.Writer) int {
 			return report(stderr, errors.New("cannot read private device grant"))
 		}
 		grant = string(raw)
+	}
+	if action == "import-target" {
+		cap, err := c.DraftImportTarget(ctx, grant)
+		if err != nil {
+			return report(stderr, err)
+		}
+		return reportDeviceJSON(out, stderr, cap)
+	}
+	if action == "import-status" {
+		outcome, err := c.ImportDraftStatus(ctx, grant, draft)
+		if err != nil {
+			return report(stderr, err)
+		}
+		return reportDeviceJSON(out, stderr, outcome)
 	}
 	if action == "import-draft" {
 		return importDeviceDraft(ctx, c, grant, draft, draftInput, out, stderr)

@@ -45,15 +45,11 @@ func killHost(ctx context.Context, root string, results ...map[string]any) {
 }
 
 // The real CLI and AOT Host run without cloud credentials in disposable roots.
-// Other executable files are inert native fixtures; this is lifecycle evidence,
-// not proof of a complete six-component public release.
+// Release verification supplies the complete distribution. With explicit standalone
+// binaries the unit fixture supplies the inert companions instead.
 func TestManagedLocalServiceAgainstAOT(t *testing.T) {
 	skipUnlessUnix(t)
-	host, cli := os.Getenv("STARRY_WORKSPACE_HOST_TEST_EXECUTABLE"), os.Getenv("STARRY_DEVICE_CLI_TEST_EXECUTABLE")
-	if host == "" || cli == "" {
-		t.Skip("requires current real CLI and AOT Host")
-	}
-	source, pin := testNativePackage(t, host)
+	source, pin, cli := realCLITestDistribution(t)
 	temporary, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)

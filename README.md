@@ -48,9 +48,13 @@ To restore the archive as local content, use `device backup-restore --workspace-
 
 ### Import a local file as a device draft
 
-`device import-draft --origin URL --workspace ID --instance ID --components SHA256 --grant-file WRITER_FILE --type character --format json --input ABS_CARD --operation-id INTENT_KEY`
+1. Run `device preview-import --input ABS_FILE` to inspect the file offline; keep its exact type, format, size, and SHA-256.
+2. Run `device import-target --origin URL --workspace ID --instance ID --components SHA256 --grant-file WRITER_FILE` to review the selected Host's local library, generation and revision.
+3. Add those same identity/grant flags and run `device import-draft --library-key local --generation N --target-revision R --type TYPE --format FORMAT --input ABS_FILE --size BYTES --sha256 DIGEST --operation-id KEY --confirm-device-import`. Add `--include-embedded-worldbooks` only if the selected character card should import them too.
 
-Use a read/write grant for this exact Host. The `--edition-pairing-file` reader invite cannot write. For private terminal bootstrap, the Host writes `runtime/pairing-ticket` under the selected workspace; its owner can use the explicit identity form of `device pair`, reading the ticket privately via `STARRY_DEVICE_TICKET`, never printing it. No cloud login is required. The command creates a device draft, importing embedded books; it does not grant official provenance, create an installed edition, sync or publish. After an unknown outcome, retry with exactly the same operation key and unchanged file bytes. Device staging allows files up to 64 MiB; supported formats are `character`: `json`, `png`, `charx`, `starry`; `worldbook`: `json`; `skill`: `md`, `zip`, `starry`; `collection`: `starry`.
+This requires the selected Host's writer grant, not a reader or shared chat grant. First-time standalone pairing can privately read the Host's `runtime/pairing-ticket` via `STARRY_DEVICE_TICKET`; never copy a grant into a command argument or output. Keep the same grant for this operation. Input must be at most 64 MiB. This creates only a device draft, not an installed edition, account sync, or official publication.
+
+After a lost response, run `device import-status` with the exact original identity/grant, library, generation, revision, type, format, size, digest, operation ID and options, **without** `--input` and `--confirm-device-import`. Do not refresh the revision or send the bytes again. A changed Host generation or grant must not be treated as a receipt for the old operation.
 
 To make the draft available as a fixed edition, run `device source-graph --workspace-root ABS_PRIVATE_DIR --credential-file ABS_WRITER_FILE --id DRAFT_ID` with the ID from import. Use its `revision` in `device freeze --workspace-root ABS_PRIVATE_DIR --credential-file ABS_WRITER_FILE --id DRAFT_ID --expected-revision GRAPH_SHA256 --operation-id INTENT_KEY`. Use a new operation key for the freeze. The source remains an independent draft; if it changes before freezing, inspect the latest graph first.
 
