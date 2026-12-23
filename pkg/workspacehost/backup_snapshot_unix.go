@@ -8,12 +8,12 @@ import (
 	"path/filepath"
 )
 
-func createBackupSnapshot() (*os.File, error) {
+func createPrivateDeviceSnapshot(prefix string) (*os.File, error) {
 	dir, err := filepath.Abs(os.TempDir())
 	if err != nil {
 		return nil, err
 	}
-	f, err := os.CreateTemp(dir, ".starry-edition-archive-*")
+	f, err := os.CreateTemp(dir, prefix+"*")
 	if err != nil {
 		return nil, err
 	}
@@ -22,7 +22,7 @@ func createBackupSnapshot() (*os.File, error) {
 	if statErr != nil || pathErr != nil || filepath.Dir(f.Name()) != dir ||
 		!os.SameFile(st, cur) || os.Remove(f.Name()) != nil {
 		f.Close()
-		return nil, errors.New("cannot unlink private edition snapshot")
+		return nil, errors.New("cannot unlink private device snapshot")
 	}
 	return f, nil
 }
