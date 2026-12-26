@@ -3,6 +3,8 @@ package cli
 import (
 	"bytes"
 	"context"
+	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -23,12 +25,19 @@ func TestCLIFullSkillFilesExceedOrdinaryJSONLimit(t *testing.T) {
 		w.Write([]byte(`{"success":true,"data":{"result":{"state":"saved"}}}`))
 	}))
 	defer server.Close()
-	t.Setenv("STARRY_BACKEND_URL", server.URL)
+	t.Setenv("STARRY_API_BASE", server.URL)
 	t.Setenv("STARRY_API_KEY", "stai_test")
 	t.Setenv("STARRY_CLI_CONFIG", "")
-	input := `{"requestKey":"large-skill","fields":{"files":[{"path":"references/long.md","media_type":"text/markdown","content":"` + strings.Repeat("YWJj", 32<<10) + `"}]}}`
+	members := make([]any, 250)
+	for i := range members {
+		var ref any
+		json.Unmarshal([]byte(`{"file":{"resourceId":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","revision":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","bytes":3,"mediaType":"text/markdown"},"visibility":"private","binding":{"kind":"attachment","targetId":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","revision":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}}`), &ref)
+		members[i] = map[string]any{"path": fmt.Sprintf("references/%d.md", i), "media_type": "text/markdown", "reference": ref}
+	}
+	payloadBytes, _ := json.Marshal(map[string]any{"requestKey": "large-skill", "fields": map[string]any{"files": members}})
+	payload := string(payloadBytes)
 	var stdout, stderr bytes.Buffer
-	if code := Run(context.Background(), []string{"skill", "update", "--input", "-"}, strings.NewReader(input), &stdout, &stderr); code != 0 || writes != 1 {
+	if code := Run(context.Background(), []string{"skill", "update", "--input", "-"}, strings.NewReader(payload), &stdout, &stderr); code != 0 || writes != 1 {
 		t.Fatal(code, stdout.String(), stderr.String(), writes)
 	}
 }
@@ -47,7 +56,7 @@ func TestResourceCommandsUseSharedHTTPReading(t *testing.T) {
 		w.Write([]byte(`{"success":true,"data":{"items":[],"page":{"hasMore":false,"nextCursor":"","endReason":"complete"}}}`))
 	}))
 	defer server.Close()
-	t.Setenv("STARRY_BACKEND_URL", server.URL)
+	t.Setenv("STARRY_API_BASE", server.URL)
 	t.Setenv("STARRY_API_KEY", "stai_test")
 	t.Setenv("STARRY_CLI_CONFIG", "")
 	for _, item := range []struct {

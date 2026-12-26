@@ -23,10 +23,10 @@ func TestLiveBackendOAuthOnboarding(t *testing.T) {
 	if base == "" || owner == "" {
 		t.Skip("disposable OAuth backend not configured")
 	}
-	t.Setenv("STARRY_BACKEND_URL", base)
+	t.Setenv("STARRY_API_BASE", base)
 	t.Setenv("STARRY_API_KEY", "")
 	t.Setenv("STARRY_CLI_CONFIG", "")
-	t.Setenv("STARRY_PUBLIC_WEB_URL", "")
+	t.Setenv("STARRY_WEB_BASE", "")
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	client, err := community.NewClient(community.Config{BackendURL: base})

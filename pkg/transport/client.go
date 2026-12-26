@@ -8,31 +8,40 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"os"
 	"strings"
 	"time"
 )
 
-const ProductionBackendURL = "https://api.dustarry.com"
-const ProductionPublicWebURL = "https://dustarry.com"
-const ProductionCASDirectUploadOrigin = "https://upload.dustarry.com"
+const ProductionBackendURL = "https://api.dustarry.com/api/"
+const ProductionPublicWebURL = "https://dustarry.com/"
+const ProductionFilesBase = "https://files.dustarry.com/"
+const ProductionMediaBase = "https://media.dustarry.com/"
 
 type Config struct {
-	BackendURL            string
-	HTTPClient            *http.Client
-	PublicWebURL          string
-	CASDirectUploadOrigin string
+	BackendURL   string
+	HTTPClient   *http.Client
+	PublicWebURL string
+	FilesBase    string
+	MediaBase    string
+	Environment  string
+	DeploymentID string
+	DataRealmID  string
+	EntranceID   string
 }
 type Client struct {
-	base         string
-	client       *http.Client
-	publicWeb    string
-	directOrigin string
+	base                                     string
+	client                                   *http.Client
+	publicWeb                                string
+	apiBase, filesBase, mediaBase            string
+	environment, deployment, realm, entrance string
 }
 
-func (b *Client) BackendURL() string            { return b.base }
-func (b *Client) HTTPClient() *http.Client      { return b.client }
-func (b *Client) PublicWebURL() string          { return b.publicWeb }
-func (b *Client) CASDirectUploadOrigin() string { return b.directOrigin }
+func (b *Client) BackendURL() string       { return b.base }
+func (b *Client) HTTPClient() *http.Client { return b.client }
+func (b *Client) PublicWebURL() string     { return b.publicWeb }
+func (b *Client) FilesBase() string        { return b.filesBase }
+func (b *Client) APIBase() string          { return b.apiBase }
 
 type Response struct {
 	Data   json.RawMessage
@@ -57,26 +66,98 @@ func retryableStatus(status int) bool {
 	return status == 429 || status >= 500
 }
 
+type loopbackGuard struct{ next http.RoundTripper }
+
+func (g loopbackGuard) RoundTrip(req *http.Request) (*http.Response, error) {
+	h := req.URL.Hostname()
+	if h != "127.0.0.1" && h != "localhost" && h != "::1" {
+		return nil, errors.New("test transport refused non-loopback request")
+	}
+	return g.next.RoundTrip(req)
+}
+func parseBase(raw string) (string, error) {
+	if raw == "" {
+		return "", errors.New("service Base required")
+	}
+	u, e := url.Parse(raw)
+	if e != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || u.RawPath != "" || strings.ContainsAny(raw, "\\\r\n\t ") || (u.Scheme != "https" && !(u.Scheme == "http" && (u.Hostname() == "localhost" || u.Hostname() == "127.0.0.1" || u.Hostname() == "::1"))) {
+		return "", errors.New("invalid service Base")
+	}
+	for _, segment := range strings.Split(u.Path, "/") {
+		if segment == "." || segment == ".." {
+			return "", errors.New("invalid Base path")
+		}
+	}
+	if strings.Contains(strings.Trim(u.Path, "/"), "//") {
+		return "", errors.New("invalid Base path")
+	}
+	return strings.TrimRight(raw, "/") + "/", nil
+}
 func NewClient(cfg Config) (*Client, error) {
-	if cfg.CASDirectUploadOrigin == "" {
-		cfg.CASDirectUploadOrigin = ProductionCASDirectUploadOrigin
+	if cfg.BackendURL == "" {
+		return nil, errors.New("backend Base required")
 	}
-	direct, err := url.Parse(cfg.CASDirectUploadOrigin)
-	if err != nil || direct.Host == "" || direct.User != nil || direct.RawQuery != "" || direct.Fragment != "" ||
-		(direct.Path != "" && direct.Path != "/") || (direct.Scheme != "https" &&
-		!(direct.Scheme == "http" && (direct.Hostname() == "127.0.0.1" || direct.Hostname() == "localhost" || direct.Hostname() == "::1"))) {
-		return nil, errors.New("CAS direct upload origin must be HTTPS or loopback HTTP")
+	api, e := parseBase(cfg.BackendURL)
+	if e != nil {
+		return nil, e
 	}
-	u, err := url.Parse(cfg.BackendURL)
-	if err != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" ||
-		(u.Path != "" && u.Path != "/") || (u.Scheme != "https" && !(u.Scheme == "http" && (u.Hostname() == "127.0.0.1" || u.Hostname() == "localhost" || u.Hostname() == "::1"))) {
-		return nil, errors.New("backend URL must be HTTPS or loopback HTTP")
+	if !strings.HasSuffix(api, "/api/") { // old SDK callers supply origin only; API routes remain prefixed.
+		u, _ := url.Parse(api)
+		if u.Path != "/" {
+			return nil, errors.New("API Base must end /api/")
+		}
+		api += "api/"
 	}
-	if cfg.PublicWebURL != "" {
-		web, err := url.Parse(cfg.PublicWebURL)
-		if err != nil || web.Host == "" || web.User != nil || web.RawQuery != "" || web.Fragment != "" ||
-			(web.Path != "" && web.Path != "/") || (web.Scheme != "https" && !(web.Scheme == "http" && (web.Hostname() == "127.0.0.1" || web.Hostname() == "localhost" || web.Hostname() == "::1"))) {
-			return nil, errors.New("public web URL must be HTTPS or loopback HTTP origin")
+	root := strings.TrimSuffix(api, "/api/")
+	officialDomain := ""
+	switch api {
+	case "https://api.dustarry.com/api/":
+		officialDomain = "dustarry.com"
+	case "https://api.dustarry.cn/api/":
+		officialDomain = "dustarry.cn"
+	}
+	if officialDomain == "" {
+		u, _ := url.Parse(api)
+		h := strings.ToLower(u.Hostname())
+		if h == "dustarry.com" || h == "dustarry.cn" || strings.HasSuffix(h, ".dustarry.com") || strings.HasSuffix(h, ".dustarry.cn") {
+			return nil, errors.New("official API configuration must use exact official API Base")
+		}
+	}
+	if officialDomain != "" {
+		region := "global"
+		if officialDomain == "dustarry.cn" {
+			region = "cn"
+		}
+		expectedFiles := "https://files." + officialDomain + "/"
+		expectedMedia := "https://media." + officialDomain + "/"
+		expectedWeb := "https://" + officialDomain + "/"
+		if (cfg.FilesBase != "" && strings.TrimRight(cfg.FilesBase, "/")+"/" != expectedFiles) || (cfg.MediaBase != "" && strings.TrimRight(cfg.MediaBase, "/")+"/" != expectedMedia) || (cfg.PublicWebURL != "" && strings.TrimRight(cfg.PublicWebURL, "/")+"/" != expectedWeb) || (cfg.Environment != "" && cfg.Environment != "production") || (cfg.DeploymentID != "" && cfg.DeploymentID != "production:official") || (cfg.DataRealmID != "" && cfg.DataRealmID != "shared") || (cfg.EntranceID != "" && cfg.EntranceID != region) {
+			return nil, errors.New("official service configuration mismatch")
+		}
+		cfg.FilesBase, cfg.MediaBase, cfg.PublicWebURL = expectedFiles, expectedMedia, expectedWeb
+		cfg.Environment, cfg.DeploymentID, cfg.DataRealmID, cfg.EntranceID = "production", "production:official", "shared", region
+	} else if cfg.FilesBase != "" {
+		if cfg.Environment == "" || cfg.Environment == "production" && cfg.DeploymentID == "production:official" || !strings.HasPrefix(cfg.DeploymentID, cfg.Environment+":") || !fileID.MatchString(cfg.DeploymentID) || !fileID.MatchString(cfg.DataRealmID) || cfg.EntranceID != "custom" || cfg.MediaBase == "" || cfg.PublicWebURL == "" {
+			return nil, errors.New("explicit custom deployment and all four service bases are required")
+		}
+		if cfg.Environment != "production" && cfg.Environment != "development" && cfg.Environment != "test" {
+			return nil, errors.New("invalid deployment environment")
+		}
+	}
+	for _, f := range []*string{&cfg.FilesBase, &cfg.MediaBase, &cfg.PublicWebURL} {
+		if *f != "" {
+			base, err := parseBase(*f)
+			if err != nil {
+				return nil, err
+			}
+			if officialDomain == "" {
+				u, _ := url.Parse(base)
+				h := strings.ToLower(u.Hostname())
+				if h == "dustarry.com" || h == "dustarry.cn" || strings.HasSuffix(h, ".dustarry.com") || strings.HasSuffix(h, ".dustarry.cn") {
+					return nil, errors.New("non-official deployment cannot use official service")
+				}
+			}
+			*f = base
 		}
 	}
 	client := cfg.HTTPClient
@@ -84,34 +165,15 @@ func NewClient(cfg Config) (*Client, error) {
 		client = &http.Client{Timeout: 15 * time.Second}
 	}
 	copyClient := *client
+	if os.Getenv("STARRY_CLI_TEST_LOOPBACK_ONLY") == "1" {
+		rt := copyClient.Transport
+		if rt == nil {
+			rt = http.DefaultTransport
+		}
+		copyClient.Transport = loopbackGuard{rt}
+	}
 	copyClient.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	return &Client{base: strings.TrimRight(cfg.BackendURL, "/"), client: &copyClient, publicWeb: strings.TrimRight(cfg.PublicWebURL, "/"),
-		directOrigin: strings.TrimRight(cfg.CASDirectUploadOrigin, "/")}, nil
-}
-
-// UploadDirect sends bytes only to the configured CAS edge. Bearer credentials,
-// cookies and redirects are excluded from this independent byte transport.
-func (b *Client) UploadDirect(ctx context.Context, href, ticket, mediaType string, size int64, body io.Reader) (Response, error) {
-	u, err := url.Parse(href)
-	if err != nil || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" ||
-		u.Scheme+"://"+u.Host != b.directOrigin || u.Path != "/uploads/"+ticket || u.RawPath != "" ||
-		ticket == "" || len(ticket) > 4096 || strings.ContainsAny(ticket, "/\\\r\n") ||
-		size < 1 || size > 128<<20 || strings.ContainsAny(mediaType, "\r\n") {
-		return Response{}, NewAPIError(400, "invalid_direct_upload")
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPut, href, io.LimitReader(body, size))
-	if err != nil {
-		return Response{}, err
-	}
-	req.GetBody = nil
-	req.ContentLength = size
-	req.Header.Set("Content-Type", mediaType)
-	req.Header.Set("Accept", "application/json")
-	edge := *b.client
-	edge.Jar = nil
-	isolated := *b
-	isolated.client = &edge
-	return isolated.send(req)
+	return &Client{base: root, apiBase: api, client: &copyClient, publicWeb: strings.TrimRight(cfg.PublicWebURL, "/"), filesBase: cfg.FilesBase, mediaBase: cfg.MediaBase, environment: cfg.Environment, deployment: cfg.DeploymentID, realm: cfg.DataRealmID, entrance: cfg.EntranceID}, nil
 }
 func (b *Client) Request(ctx context.Context, method, path, token string, body any) (json.RawMessage, error) {
 	return b.RequestWithKey(ctx, method, path, token, "", body)
@@ -148,7 +210,11 @@ func (b *Client) Do(ctx context.Context, method, path, token, requestKey string,
 		}
 		reader = bytes.NewReader(data)
 	}
-	req, err := http.NewRequestWithContext(ctx, method, b.base+path, reader)
+	target := b.base + path
+	if strings.HasPrefix(path, "/api/v1/") {
+		target = b.apiBase + strings.TrimPrefix(path, "/api/")
+	}
+	req, err := http.NewRequestWithContext(ctx, method, target, reader)
 	if err != nil {
 		return Response{}, err
 	}

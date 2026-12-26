@@ -134,8 +134,8 @@ func TestCallbackDenialIsSingleUse(t *testing.T) {
 
 func TestConcurrentOAuthRefreshPersistReuseGrantChangeAndLogout(t *testing.T) {
 	t.Setenv("STARRY_API_KEY", "")
-	t.Setenv("STARRY_BACKEND_URL", "")
-	t.Setenv("STARRY_PUBLIC_WEB_URL", "")
+	t.Setenv("STARRY_API_BASE", "")
+	t.Setenv("STARRY_WEB_BASE", "")
 	var mu sync.Mutex
 	refreshes, version := 0, 1
 	currentRefresh, currentAccess := "stro_initial", ""

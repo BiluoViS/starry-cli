@@ -670,6 +670,11 @@ func importFile(ctx context.Context, client *transport.Client, token, binding, k
 				step.Input.ExpectedVersion = integer(content["version"])
 			}
 		}
+		if strings.Contains(step.Name, "skill") {
+			if err := transferSkillMembers(ctx, client, token, step.Input.RequestKey, step.Input.Fields, ""); err != nil {
+				return nil, err
+			}
+		}
 		step.Status = "attempted"
 		if err := saveProgress(in.Progress, progress); err != nil {
 			return nil, err
@@ -1228,6 +1233,16 @@ func exportFile(ctx context.Context, client *transport.Client, token, kind strin
 		}
 	default:
 		return nil, errors.New("export source must be workspace or published")
+	}
+	for _, skill := range graph.Skills {
+		if err := transferSkillMembers(ctx, client, token, "", skill, stage); err != nil {
+			return nil, err
+		}
+	}
+	for _, binding := range graph.SkillBindings {
+		if err := transferSkillMembers(ctx, client, token, "", binding, stage); err != nil {
+			return nil, err
+		}
 	}
 	graphPath := filepath.Join(stage, "graph.json")
 	if err := saveProgress(graphPath, graph); err != nil {

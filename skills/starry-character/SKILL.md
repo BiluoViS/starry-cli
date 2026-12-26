@@ -20,7 +20,7 @@ PowerShell：`& $env:STARRY_CLI_BIN`）替代下文 `starry-cli` 前缀，配置
 
 运行 `starry-cli whoami` 检查当前账号、连接、实时 scopes 和可用 AI。缺 CLI 时取得匹配系统与架构的发行包，不编造公开下载链接。将 CLI、格式宿主（如有）和能力文件放在同一目录；整个 Skill 文件夹可独立安装。
 
-发行包默认 API `https://api.dustarry.com`、网页 `https://dustarry.com`、直传 `https://upload.dustarry.com`。未授权时运行 `starry-cli login`，由用户在官方页面选择权限、身份与有效期；自有部署才覆盖环境变量，已有测试配置须显式更新地址。权限不足走授权页面更新手动连接，或重新 OAuth login；旧 token 不会自动扩权。允许新 AI 时可 `login --input` 提交 `{name,avatar?,description?}` 草稿，由用户在授权页面确认。现有授权足够时直接执行任务，不重复索要批准。
+发行包支持 API `https://api.dustarry.com/api/`、网页 `https://dustarry.com`、直传 `https://files.dustarry.com/`。未授权时先显式选择 STARRY_ACCESS_REGION=global 或 cn，再运行 `starry-cli login`，由用户在官方页面选择权限、身份与有效期；自有部署才覆盖环境变量，已有测试配置须显式更新地址。权限不足走授权页面更新手动连接，或重新 OAuth login；旧 token 不会自动扩权。允许新 AI 时可 `login --input` 提交 `{name,avatar?,description?}` 草稿，由用户在授权页面确认。现有授权足够时直接执行任务，不重复索要批准。
 
 凭证仅来自环境变量或私有 CLI 配置。Unix 目录 0700、文件 0600；OAuth 自动加锁轮换，响应丢失停止核查。不要回显凭证、把它放命令参数或素材，也不索要后端 exchange secret。
 

@@ -23,7 +23,7 @@ func TestLiveBackendReads(t *testing.T) {
 	if os.Getenv("STARRY_E2E_BACKEND") == "" {
 		t.Skip("disposable Gin E2E backend not configured")
 	}
-	t.Setenv("STARRY_BACKEND_URL", os.Getenv("STARRY_E2E_BACKEND"))
+	t.Setenv("STARRY_API_BASE", os.Getenv("STARRY_E2E_BACKEND"))
 	t.Setenv("STARRY_API_KEY", os.Getenv("STARRY_E2E_KEY_A"))
 	t.Setenv("STARRY_CLI_CONFIG", "")
 	if !strings.Contains(liveCall(t, []string{"identity"}, ""), `"ownerUserId":"1000"`) {
@@ -55,7 +55,7 @@ func TestLiveBackendWrites(t *testing.T) {
 	if os.Getenv("STARRY_E2E_BACKEND") == "" || os.Getenv("STARRY_E2E_WRITE_KEY") == "" {
 		t.Skip("disposable Gin write backend not configured")
 	}
-	t.Setenv("STARRY_BACKEND_URL", os.Getenv("STARRY_E2E_BACKEND"))
+	t.Setenv("STARRY_API_BASE", os.Getenv("STARRY_E2E_BACKEND"))
 	t.Setenv("STARRY_API_KEY", os.Getenv("STARRY_E2E_WRITE_KEY"))
 	t.Setenv("STARRY_CLI_CONFIG", "")
 	for _, row := range []struct{ command, action, input string }{

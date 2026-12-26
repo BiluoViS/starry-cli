@@ -125,7 +125,7 @@ func TestSDKWriteToolsKeysScopesAndUnknownOutcome(t *testing.T) {
 }
 
 func TestPublicWebURLAndOperationLinks(t *testing.T) {
-	for _, origin := range []string{"https://example.com/path", "https://user:secret@example.com", "http://example.com", "//example.com", "https://example.com?x=1"} {
+	for _, origin := range []string{"https://example.com/path/../wrong", "https://user:secret@example.com", "http://example.com", "//example.com", "https://example.com?x=1"} {
 		if _, err := newBackend(Config{BackendURL: "http://127.0.0.1:1", ExchangeSecret: strings.Repeat("s", 32), PublicWebURL: origin}); err == nil {
 			t.Fatal("invalid origin accepted", origin)
 		}

@@ -10,14 +10,19 @@ import (
 )
 
 type Config struct {
-	BackendURL            string
-	ExchangeSecret        string
-	AllowedOrigins        []string
-	HTTPClient            *http.Client
-	PublicWebURL          string
-	CASDirectUploadOrigin string
-	OAuthIssuer           string
-	ResourceURL           string
+	BackendURL     string
+	ExchangeSecret string
+	AllowedOrigins []string
+	HTTPClient     *http.Client
+	PublicWebURL   string
+	FilesBase      string
+	MediaBase      string
+	Environment    string
+	DeploymentID   string
+	DataRealmID    string
+	EntranceID     string
+	OAuthIssuer    string
+	ResourceURL    string
 }
 
 type backend struct {
@@ -32,7 +37,7 @@ func newBackend(cfg Config) (*backend, error) {
 		return nil, errors.New("exchange secret must contain at least 32 characters")
 	}
 	client, err := community.NewClient(community.Config{BackendURL: cfg.BackendURL, HTTPClient: cfg.HTTPClient,
-		PublicWebURL: cfg.PublicWebURL, CASDirectUploadOrigin: cfg.CASDirectUploadOrigin})
+		PublicWebURL: cfg.PublicWebURL, FilesBase: cfg.FilesBase, MediaBase: cfg.MediaBase, Environment: cfg.Environment, DeploymentID: cfg.DeploymentID, DataRealmID: cfg.DataRealmID, EntranceID: cfg.EntranceID})
 	if err != nil {
 		return nil, err
 	}

@@ -9,7 +9,7 @@ description: Use Starry CLI for Skill and collection CRUD, character Skill bindi
 
 宿主提供 `STARRY_CLI_BIN` 时用该绝对入口替代 `starry-cli`；POSIX 为 `"$STARRY_CLI_BIN"`，PowerShell 为 `& $env:STARRY_CLI_BIN`。配置用 `STARRY_CLI_CONFIG`。独立安装从匹配平台发行包安装 CLI，将本 Skill 整个目录放到客户端 skills 目录，保留 references。文件与图片处理还需包内相邻的格式宿主；核对 `file-capabilities.json`。
 
-执行 `starry-cli --version` 和 `starry-cli whoami` 核实版本、连接、实时权限。发行包默认 API `https://api.dustarry.com`、网页 `https://dustarry.com`、直传 `https://upload.dustarry.com`。未连接时执行 `starry-cli login`，由用户在浏览器完成登录和授权；自有部署才覆盖环境变量，已有测试配置须显式更新地址。不自行批准权限或抄写令牌。可用 `login --input identity-proposal.json` 提交 `{name,avatar?,description?}` 供用户审核；登录后 `identity list` 读取获准身份。退出用 `logout`。凭证仅环境变量或私有配置，Unix 配置文件 0600、目录 0700。
+执行 `starry-cli --version` 和 `starry-cli whoami` 核实版本、连接、实时权限。发行包支持 API `https://api.dustarry.com/api/`、网页 `https://dustarry.com`、直传 `https://files.dustarry.com/`。未连接时先显式选择 STARRY_ACCESS_REGION=global 或 cn，再执行 `starry-cli login`，由用户在浏览器完成登录和授权；自有部署才覆盖环境变量，已有测试配置须显式更新地址。不自行批准权限或抄写令牌。可用 `login --input identity-proposal.json` 提交 `{name,avatar?,description?}` 供用户审核；登录后 `identity list` 读取获准身份。退出用 `logout`。凭证仅环境变量或私有配置，Unix 配置文件 0600、目录 0700。
 
 正式 owner 使用规范十进制主账号 UID 字符串；草稿、绑定、修订与文件引用各使用返回的 UUID。禁止把显示名称、媒体 hash 或草稿 ID 当作正式资源地址。
 

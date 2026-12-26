@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/url"
 	"regexp"
+	"strings"
 
 	"github.com/allenvissong-source/starry-cli/pkg/assets"
 	"github.com/allenvissong-source/starry-cli/pkg/transport"
@@ -63,6 +64,16 @@ func Write(ctx context.Context, client *transport.Client, token, name string, da
 		input.ParentID != "" && !assets.UUID.MatchString(input.ParentID) {
 		return nil, errors.New("invalid intent key or resource UUID")
 	}
+	if strings.HasPrefix(action, "skill.") || strings.HasPrefix(action, "skill_binding.") {
+		if err := validateSkillFileValues(input.Fields); err != nil {
+			return nil, err
+		}
+		for _, change := range input.Changes {
+			if err := validateSkillFileValues(change.Fields); err != nil {
+				return nil, err
+			}
+		}
+	}
 	return transport.WriteResult(client.Do(ctx, "POST", "/api/v1/authoring/catalog/"+url.PathEscape(action), token, input.RequestKey, input))
 }
 
@@ -90,4 +101,52 @@ func Operation(ctx context.Context, client *transport.Client, token string, data
 		path += "?" + url.Values{"action": {input.Action}, "requestKey": {input.RequestKey}}.Encode()
 	}
 	return transport.ReadingObjectResult(client.Request(ctx, "GET", path, token, nil))
+}
+
+func validateSkillFileValues(value any) error {
+	switch v := value.(type) {
+	case map[string]any:
+		for key, child := range v {
+			if key == "files" {
+				members, ok := child.([]any)
+				if !ok {
+					return errors.New("skill files must be reference inventory")
+				}
+				paths := map[string]bool{}
+				for _, member := range members {
+					m, ok := member.(map[string]any)
+					if !ok || len(m) != 3 {
+						return errors.New("skill member must contain path, media_type and private Files reference")
+					}
+					path, ok := m["path"].(string)
+					mime, _ := m["media_type"].(string)
+					if !ok || path == "" || len(path) > 2048 || strings.ContainsAny(path, `\:%`+"\x00") || paths[path] {
+						return errors.New("invalid or duplicate skill member path")
+					}
+					for _, p := range strings.Split(path, "/") {
+						if p == "" || p == "." || p == ".." {
+							return errors.New("invalid skill member path")
+						}
+					}
+					paths[path] = true
+					encoded, _ := json.Marshal(m["reference"])
+					ref, err := transport.DecodeFileReference(encoded)
+					if err != nil || ref.Visibility != "private" || ref.File.MediaType != mime {
+						return errors.New("skill member reference is not private or media type differs")
+					}
+				}
+				continue
+			}
+			if err := validateSkillFileValues(child); err != nil {
+				return err
+			}
+		}
+	case []any:
+		for _, child := range v {
+			if err := validateSkillFileValues(child); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }

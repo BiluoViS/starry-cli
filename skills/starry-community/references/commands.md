@@ -40,8 +40,8 @@ starry-cli whoami
 starry-cli logout
 ```
 
-默认连接 `https://api.dustarry.com`，网页 `https://dustarry.com`、直传
-`https://upload.dustarry.com`。自有部署可用环境变量或私有配置覆盖地址。
+明确选择 global 后连接 `https://api.dustarry.com/api/`，网页 `https://dustarry.com`、直传
+`https://files.dustarry.com/`。自有部署可用环境变量或私有配置覆盖地址。
 login 在 `127.0.0.1` 随机端口接受单次回跳，
 校验 state、iss 和 PKCE；默认等待 10 分钟，可用 `--timeout 2m` 缩短。
 stdout 只输出非秘密身份结果；stderr 提示浏览器操作，打开失败时输出授权 URL。
