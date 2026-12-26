@@ -34,9 +34,9 @@ if set(manifest) != {"version", "releaseId", "builtAt", "source", "defaultEndpoi
 source_fields = {"baseCommit", "dirty", "sourceDigest"}
 if set(manifest["source"]) != source_fields:
     raise ValueError("unexpected fields in public source provenance")
-if manifest.get("defaultEndpoints") != {"backendUrl": "https://api.dustarry.com",
-                                      "publicWebUrl": "https://dustarry.com",
-                                      "casDirectUploadOrigin": "https://upload.dustarry.com"}:
+if manifest.get("defaultEndpoints") != {"backendUrl": "https://api.dustarry.com/api/",
+                                      "publicWebUrl": "https://dustarry.com/",
+                                      "filesBase": "https://files.dustarry.com/", "mediaBase": "https://media.dustarry.com/", "environment": "production", "deploymentId": "production:official", "dataRealmId": "shared", "entranceId": "global", "filesProtocol": "starry-files-v1"}:
     raise ValueError("release does not declare production endpoints")
 checkout = snapshot(source)
 if manifest["source"] != {key: checkout[key] for key in source_fields}:

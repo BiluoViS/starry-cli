@@ -147,14 +147,9 @@ purpose=avatar|cover|background|content|illustration，默认 content。静态�
 导入按实际槽位中的最大用途处理共享图片，同时更新图引用和进度摘要，
 后续注册/恢复始终用规范化后摘要。发布与同步复用已入库字节。
 
-直传顺序为：查已存在 blob → POST prepare → 无凭证 PUT 到配置媒体 origin 的
-`/uploads/<ticket>` → 核对摘要/大小/receipt → POST complete → 注册资产。
-正式直传 origin 为 `https://upload.dustarry.com`，自有部署可通过
-STARRY_CAS_DIRECT_UPLOAD_ORIGIN 指定；禁止任意域名和跳转。
-MCP 宿主先按同一图片入口准备 bytes，调用 prepare；present=true 时直接 finalize，
-否则使用返回 uploadUrl/method/ticket 上传，核对 receipt 后将 ticket/receipt
-连同同一 SHA256/mediaType/byteSize/requestKey 传入 finalize。远程工具不读取本机路径。
+统一 Files：先准备或恢复同一 requestKey 的 task，查询已确认分片，按服务计划获取短时 grant。小文件（≤16 MiB）单 PUT，大文件按 partBytes 分片（初始并发 3），完成后 seal，再向控制面提交 receipt；仅 available 可注册媒体。任务及进度持久由服务器权威管理，未知结果先查状态，保留本地源和原 requestKey。
+MCP 宿主仅提供已获授权的本地 bytes，调用 assets_prepare_upload、assets_upload_status、assets_upload_grant、assets_finalize_upload、assets_cancel_upload。每次传输使用 Authorization: Starry-Transfer <grant>，仅精确 Files Base + 相对 target；不带账号 Bearer、Cookie，不重定向。MCP 服务器不得读本机文件路径。
+media download 使用工作区 id/mediaRole 或固定 owner/slug/revision/fileRefId。先读取权威私有 Reference，再获取 GET 短票，按 immutable revision 和摘要续传；绝不读取旧 href。校验总大小和 SHA256 后原子无覆盖落盘，失败保留独立 partial 供同一引用续传。
 
-`media download` 必须使用工作区的 id/mediaRole 或正式版本的
-owner/slug/revision/fileRefId。交付 URL 由权限端点解析；下载不跟随重定向，
-不携带 Bearer 到媒体 URL，校验大小、类型和 SHA256 后落盘。
+
+Held delivery bytes: local-only `starry-cli asset delivery-download --input -` accepts `{type,requestKey,kind,output}` with `kind=payload` (repository,revision), `media` (accountAssetId), or `skill-member` (digest). This resolves the frozen account selector and downloads exclusively through Files V1. It never exports a bearer, ticket or local path to MCP.

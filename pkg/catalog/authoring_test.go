@@ -3,6 +3,7 @@ package catalog
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -22,7 +23,14 @@ func TestCompleteSkillInventoriesUseBackendSpecificBounds(t *testing.T) {
 	}))
 	defer server.Close()
 	client, _ := transport.NewClient(transport.Config{BackendURL: server.URL})
-	payload := `{"requestKey":"large-skill","fields":{"files":[{"path":"references/long.md","media_type":"text/markdown","content":"` + strings.Repeat("YWJj", 32<<10) + `"}]}}`
+	members := make([]any, 250)
+	for i := range members {
+		var ref any
+		json.Unmarshal([]byte(`{"file":{"resourceId":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","revision":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","bytes":3,"mediaType":"text/markdown"},"visibility":"private","binding":{"kind":"attachment","targetId":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","revision":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}}`), &ref)
+		members[i] = map[string]any{"path": fmt.Sprintf("references/%d.md", i), "media_type": "text/markdown", "reference": ref}
+	}
+	payloadBytes, _ := json.Marshal(map[string]any{"requestKey": "large-skill", "fields": map[string]any{"files": members}})
+	payload := string(payloadBytes)
 	for _, name := range []string{"catalog_create_skill", "catalog_update_skill", "catalog_create_skill_binding",
 		"catalog_update_skill_binding", "catalog_apply_character_skills"} {
 		if _, err := Call(context.Background(), client, "delegate", name, json.RawMessage(payload)); err != nil {
@@ -118,7 +126,7 @@ func TestAuthoringUnknownOutcomeIsNotOrdinaryRetry(t *testing.T) {
 
 func TestSkillFilesAndCollectionChangesRetainAtomicInput(t *testing.T) {
 	for _, test := range []struct{ name, action, input string }{
-		{"catalog_update_skill", "skill.update", `{"requestKey":"files-intent","id":"12345678-1234-4234-8234-123456789abc","expectedVersion":3,"expectedReadingVersion":"5","fields":{"files":[{"path":"SKILL.md","media_type":"text/markdown","content":"YWJj"}]}}`},
+		{"catalog_update_skill", "skill.update", `{"requestKey":"files-intent","id":"12345678-1234-4234-8234-123456789abc","expectedVersion":3,"expectedReadingVersion":"5","fields":{"files":[{"path":"SKILL.md","media_type":"text/markdown","reference":{"file":{"resourceId":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","revision":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","bytes":3,"mediaType":"text/markdown"},"visibility":"private","binding":{"kind":"attachment","targetId":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","revision":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}}}]}}`},
 		{"catalog_apply_character_skills", "skill_binding.apply", `{"requestKey":"files-intent","parentId":"12345678-1234-4234-8234-123456789abc","expectedReadingVersion":"5","changes":[{"action":"create","id":"12345678-1234-4234-8234-123456789abd","fields":{"skill_id":"12345678-1234-4234-8234-123456789abe","activation":"manual"}}]}`},
 		{"catalog_apply_collection_items", "collection_item.apply", `{"requestKey":"files-intent","parentId":"12345678-1234-4234-8234-123456789abc","expectedReadingVersion":"5","changes":[{"action":"delete","id":"12345678-1234-4234-8234-123456789abd","expectedVersion":2}]}`},
 	} {

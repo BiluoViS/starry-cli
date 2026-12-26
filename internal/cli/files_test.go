@@ -206,7 +206,7 @@ func TestImportMediaResumeOnlyQueriesAfterRegistrationStarted(t *testing.T) {
 	var attempts, uploads, completions, writes, queries atomic.Int32
 	edge := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		uploads.Add(1)
-		fmt.Fprintf(w, `{"success":true,"data":{"sha256":%q,"byte_size":%d,"receipt":"receipt"}}`, hash, len(png))
+		fmt.Fprint(w, `{"receipt":"receipt"}`)
 	}))
 	defer edge.Close()
 	dir := t.TempDir()
@@ -239,24 +239,40 @@ func TestImportMediaResumeOnlyQueriesAfterRegistrationStarted(t *testing.T) {
 				t.Error("registration request was not preceded by a durable marker")
 			}
 			respondError(503, "upstream_unavailable")
-		case strings.HasSuffix(r.URL.Path, "/prepare"):
+
+		case r.URL.Path == "/api/deployment/v1/identity":
+			fmt.Fprint(w, `{"protocol":"starry-deployment-v1","environment":"test","deploymentId":"test:fixture","dataRealmId":"test","allowedRegions":["local"],"accountId":"acct"}`)
+		case r.URL.Path == "/api/files/v1/tasks" && r.Method == "POST":
 			if attempts.Add(1) == 1 {
-				respondError(503, "upstream_unavailable")
+				w.WriteHeader(503)
+				fmt.Fprint(w, `{"protocol":"starry-files-v1","code":"gate_unavailable","requestId":"fixture"}`)
 				return
 			}
-			fmt.Fprintf(w, `{"success":true,"data":{"upload_url":%q,"method":"PUT","ticket":"ticket"}}`, edge.URL+"/uploads/ticket")
-		case strings.HasSuffix(r.URL.Path, "/complete"):
+			fmt.Fprintf(w, `{"protocol":"starry-files-v1","taskId":"task","scope":{"deploymentId":"test:fixture","dataRealmId":"test","principal":{"kind":"account","id":"acct"},"epoch":1},"file":{"resourceId":%q,"revision":%q,"sha256":%q,"bytes":%d,"mediaType":"image/png"},"layout":{"mode":"single"},"taskExpiresAt":9999999999,"filesBase":%q}`, hash, hash, hash, len(png), edge.URL+"/")
+		case r.URL.Path == "/api/files/v1/tasks/task" && r.Method == "GET":
+			state := "planned"
+			if completions.Load() > 1 {
+				state = "available"
+			} else if completions.Load() == 1 {
+				state = "transferring"
+			}
+			fmt.Fprintf(w, `{"taskId":"task","state":%q,"confirmed":[],"file":{"resourceId":%q,"revision":%q,"sha256":%q,"bytes":%d,"mediaType":"image/png"}}`, state, hash, hash, hash, len(png))
+		case r.URL.Path == "/api/files/v1/tasks/task/grants":
+			fmt.Fprint(w, `{"grant":"synthetic","target":"v1/tasks/task/object"}`)
+		case r.URL.Path == "/api/files/v1/tasks/task/confirm":
 			if completions.Add(1) == 1 {
-				respondError(503, "upstream_unavailable")
+				w.WriteHeader(503)
+				fmt.Fprint(w, `{"protocol":"starry-files-v1","code":"gate_unavailable","requestId":"fixture"}`)
 				return
 			}
-			fmt.Fprintf(w, `{"success":true,"data":{"sha256":%q,"byte_size":%d}}`, hash, len(png))
+			fmt.Fprintf(w, `{"taskId":"task","state":"available","confirmed":[],"file":{"resourceId":%q,"revision":%q,"sha256":%q,"bytes":%d,"mediaType":"image/png"}}`, hash, hash, hash, len(png))
+
 		default:
 			respondError(404, "cas.blob_not_found")
 		}
 	}))
 	defer server.Close()
-	client, err := transport.NewClient(transport.Config{BackendURL: server.URL, CASDirectUploadOrigin: edge.URL})
+	client, err := transport.NewClient(transport.Config{BackendURL: server.URL, FilesBase: edge.URL, PublicWebURL: server.URL, MediaBase: server.URL, Environment: "test", DeploymentID: "test:fixture", DataRealmID: "test", EntranceID: "custom"})
 	if err != nil {
 		t.Fatal(err)
 	}

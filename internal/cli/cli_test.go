@@ -43,7 +43,7 @@ func TestCLIDirectExchangeReadPublishAndUnknown(t *testing.T) {
 		w.Write([]byte(`{"success":true,"data":{"items":[{"id":"9007199254740993"}]}}`))
 	}))
 	defer server.Close()
-	t.Setenv("STARRY_BACKEND_URL", server.URL)
+	t.Setenv("STARRY_API_BASE", server.URL)
 	t.Setenv("STARRY_API_KEY", "stai_test")
 	t.Setenv("STARRY_CLI_CONFIG", "")
 	for _, test := range []struct {
@@ -76,9 +76,9 @@ func TestCredentialConfigAndAtomicCursor(t *testing.T) {
 	if err := saveConfig(path, config{BackendURL: "https://example.com", APIKey: "stai_private"}); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("STARRY_BACKEND_URL", "")
+	t.Setenv("STARRY_API_BASE", "")
 	t.Setenv("STARRY_API_KEY", "")
-	t.Setenv("STARRY_PUBLIC_WEB_URL", "")
+	t.Setenv("STARRY_WEB_BASE", "")
 	if _, err := loadConfig(path); err != nil {
 		t.Fatal(err)
 	}

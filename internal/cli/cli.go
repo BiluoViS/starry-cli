@@ -16,7 +16,6 @@ import (
 	"github.com/allenvissong-source/starry-cli/pkg/actions"
 	"github.com/allenvissong-source/starry-cli/pkg/assets"
 	"github.com/allenvissong-source/starry-cli/pkg/community"
-	"github.com/allenvissong-source/starry-cli/pkg/transport"
 )
 
 const help = `Starry CLI — 直接连接后端，无需 MCP 服务
@@ -45,8 +44,8 @@ const help = `Starry CLI — 直接连接后端，无需 MCP 服务
       character import|export; worldbook import|export; skill import|export; collection import|export
       watch [--domain community|assets] [--cursor-file FILE] [--once] [--timeout DURATION] [--dispatch]
       watch-state --state-file FILE [--input FILE|-]
-生产默认: API https://api.dustarry.com；网页 https://dustarry.com；直传 https://upload.dustarry.com
-配置: STARRY_BACKEND_URL, STARRY_API_KEY, STARRY_PUBLIC_WEB_URL, STARRY_CAS_DIRECT_UPLOAD_ORIGIN
+生产默认: API https://api.dustarry.com；网页 https://dustarry.com；直传 https://files.dustarry.com/
+配置: STARRY_API_BASE, STARRY_API_KEY, STARRY_WEB_BASE, STARRY_MEDIA_BASE, STARRY_FILES_BASE, STARRY_ACCESS_REGION
       或 STARRY_CLI_CONFIG 指向 0600 JSON 配置；默认用户配置目录/starry-cli/config.json
 输入: 一个 JSON 对象，最多 64 KiB；Skill 与绑定写入最多 4 MiB；省略 --input 时使用 {}
 login --input FILE|-: 提前提交 {name, avatar?, description?} AI 草稿，在授权页确认与编辑
@@ -55,16 +54,21 @@ login --input FILE|-: 提前提交 {name, avatar?, description?} AI 草稿，在
 `
 
 type config struct {
-	BackendURL            string         `json:"backendUrl"`
-	APIKey                string         `json:"apiKey"`
-	PublicWebURL          string         `json:"publicWebUrl"`
-	CASDirectUploadOrigin string         `json:"casDirectUploadOrigin,omitempty"`
-	Handler               *handlerConfig `json:"handler,omitempty"`
-	OAuthIssuer           string         `json:"oauthIssuer,omitempty"`
-	Resource              string         `json:"resource,omitempty"`
-	AccessToken           string         `json:"accessToken,omitempty"`
-	AccessExpiry          time.Time      `json:"accessExpiresAt,omitempty"`
-	RefreshUncertain      bool           `json:"refreshUncertain,omitempty"`
+	BackendURL       string         `json:"backendUrl"`
+	APIKey           string         `json:"apiKey"`
+	PublicWebURL     string         `json:"publicWebUrl"`
+	FilesBase        string         `json:"filesBase,omitempty"`
+	MediaBase        string         `json:"mediaBase,omitempty"`
+	Environment      string         `json:"environment,omitempty"`
+	DeploymentID     string         `json:"deploymentId,omitempty"`
+	DataRealmID      string         `json:"dataRealmId,omitempty"`
+	EntranceID       string         `json:"entranceId,omitempty"`
+	Handler          *handlerConfig `json:"handler,omitempty"`
+	OAuthIssuer      string         `json:"oauthIssuer,omitempty"`
+	Resource         string         `json:"resource,omitempty"`
+	AccessToken      string         `json:"accessToken,omitempty"`
+	AccessExpiry     time.Time      `json:"accessExpiresAt,omitempty"`
+	RefreshUncertain bool           `json:"refreshUncertain,omitempty"`
 }
 
 func readBounded(reader io.Reader, max int64) ([]byte, error) {
@@ -121,7 +125,14 @@ func loadConfig(path string) (config, error) {
 	if err != nil {
 		return cfg, err
 	}
+	oldBackend := cfg.BackendURL
+	if retiredEndpointEnv() {
+		return cfg, errors.New("retired endpoint variables; use STARRY_API_BASE, STARRY_WEB_BASE and STARRY_FILES_BASE")
+	}
 	configureEndpoints(&cfg)
+	if cfg.APIKey != "" && oldBackend != "" && os.Getenv("STARRY_API_KEY") == "" && strings.TrimSuffix(strings.TrimRight(oldBackend, "/"), "/api") != strings.TrimSuffix(strings.TrimRight(cfg.BackendURL, "/"), "/api") {
+		return cfg, errors.New("credential issuer changed; explicitly sign in on the new entrance")
+	}
 	if value := os.Getenv("STARRY_API_KEY"); value != "" {
 		cfg.APIKey = value
 	}
@@ -134,27 +145,48 @@ func loadConfig(path string) (config, error) {
 	return cfg, nil
 }
 
+func retiredEndpointEnv() bool {
+	return os.Getenv("STARRY_BACKEND_URL") != "" || os.Getenv("STARRY_PUBLIC_WEB_URL") != "" || os.Getenv("STARRY_CAS_DIRECT_UPLOAD_ORIGIN") != ""
+}
 func configureEndpoints(cfg *config) {
+	if retiredEndpointEnv() {
+		cfg.BackendURL = ""
+		cfg.EntranceID = "invalid-retired-configuration"
+		return
+	}
 	for key, field := range map[string]*string{
-		"STARRY_BACKEND_URL":              &cfg.BackendURL,
-		"STARRY_PUBLIC_WEB_URL":           &cfg.PublicWebURL,
-		"STARRY_CAS_DIRECT_UPLOAD_ORIGIN": &cfg.CASDirectUploadOrigin,
+		"STARRY_API_BASE":      &cfg.BackendURL,
+		"STARRY_WEB_BASE":      &cfg.PublicWebURL,
+		"STARRY_FILES_BASE":    &cfg.FilesBase,
+		"STARRY_MEDIA_BASE":    &cfg.MediaBase,
+		"STARRY_ENVIRONMENT":   &cfg.Environment,
+		"STARRY_DEPLOYMENT_ID": &cfg.DeploymentID,
+		"STARRY_DATA_REALM_ID": &cfg.DataRealmID,
+		"STARRY_ACCESS_REGION": &cfg.EntranceID,
 	} {
 		if value := os.Getenv(key); value != "" {
 			*field = value
 		}
 	}
-	if cfg.BackendURL == "" {
-		cfg.BackendURL = transport.ProductionBackendURL
+	if cfg.Environment != "" && cfg.DeploymentID != "" && !strings.Contains(cfg.DeploymentID, ":") {
+		cfg.DeploymentID = cfg.Environment + ":" + cfg.DeploymentID
 	}
-	if cfg.PublicWebURL == "" && strings.TrimRight(cfg.BackendURL, "/") == transport.ProductionBackendURL {
-		cfg.PublicWebURL = transport.ProductionPublicWebURL
+	if cfg.BackendURL == "" && cfg.Environment == "" && cfg.DeploymentID == "" && cfg.DataRealmID == "" && cfg.PublicWebURL == "" && cfg.FilesBase == "" && cfg.MediaBase == "" {
+		switch cfg.EntranceID {
+		case "global":
+			cfg.BackendURL = "https://api.dustarry.com/api/"
+		case "cn":
+			cfg.BackendURL = "https://api.dustarry.cn/api/"
+		}
 	}
-	if cfg.CASDirectUploadOrigin == "" {
-		cfg.CASDirectUploadOrigin = transport.ProductionCASDirectUploadOrigin
+	if cfg.EntranceID == "local" {
+		cfg.EntranceID = "custom"
 	}
 }
 
+func transportConfig(cfg config) community.Config {
+	return community.Config{BackendURL: cfg.BackendURL, PublicWebURL: cfg.PublicWebURL, FilesBase: cfg.FilesBase, MediaBase: cfg.MediaBase, Environment: cfg.Environment, DeploymentID: cfg.DeploymentID, DataRealmID: cfg.DataRealmID, EntranceID: cfg.EntranceID}
+}
 func Run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if len(args) == 1 && (args[0] == "--version" || args[0] == "version") {
 		if err := json.NewEncoder(stdout).Encode(map[string]any{"data": versionInfo()}); err != nil {
@@ -183,7 +215,7 @@ func Run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 			resourceName = definition.Name
 		} else {
 			resourceName = map[string]string{
-				"media upload": "local_media_upload", "media download": "local_media_download",
+				"media upload": "local_media_upload", "media download": "local_media_download", "asset delivery-download": "local_delivery_download",
 				"character import": "local_character_import", "character export": "local_character_export",
 				"worldbook import": "local_worldbook_import", "worldbook export": "local_worldbook_export",
 				"skill import": "local_skill_import", "skill export": "local_skill_export",
@@ -301,7 +333,7 @@ func Run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 	if err != nil {
 		return report(stderr, err)
 	}
-	client, err := community.NewClient(community.Config{BackendURL: cfg.BackendURL, PublicWebURL: cfg.PublicWebURL, CASDirectUploadOrigin: cfg.CASDirectUploadOrigin})
+	client, err := community.NewClient(transportConfig(cfg))
 	if err != nil {
 		return report(stderr, err)
 	}
@@ -389,6 +421,11 @@ func Run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 		}
 		if err = community.DecodeInput(raw, &input); err == nil {
 			out, err = uploadImageFile(requestCtx, client.Client, auth.Token, input.File, input.RequestKey, input.Purpose)
+		}
+	case "local_delivery_download":
+		var input assets.HeldFileInput
+		if err = community.DecodeInput(raw, &input); err == nil {
+			out, err = assets.DownloadHeldFile(requestCtx, client.Client, auth.Token, input)
 		}
 	case "local_media_download":
 		var input assets.DownloadInput

@@ -26,9 +26,9 @@ manifest = {
     "version": version, "releaseId": "v" + version,
     "builtAt": now.isoformat(),
     "source": {key: source[key] for key in ("baseCommit", "dirty", "sourceDigest")},
-    "defaultEndpoints": {"backendUrl": "https://api.dustarry.com",
-                         "publicWebUrl": "https://dustarry.com",
-                         "casDirectUploadOrigin": "https://upload.dustarry.com"},
+    "defaultEndpoints": {"backendUrl": "https://api.dustarry.com/api/",
+                         "publicWebUrl": "https://dustarry.com/",
+                         "filesBase": "https://files.dustarry.com/", "mediaBase": "https://media.dustarry.com/", "environment": "production", "deploymentId": "production:official", "dataRealmId": "shared", "entranceId": "global", "filesProtocol": "starry-files-v1"},
     "skills": ["starry-community", "starry-character", "starry-worldbook", "starry-assets"],
 }
 

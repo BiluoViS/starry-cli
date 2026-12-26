@@ -25,7 +25,7 @@
 {"id":"12345678-1234-4234-8234-123456789abc","requestKey":"skill-edit-001","expectedVersion":3,"expectedReadingVersion":"7","fields":{"summary":"只修改摘要"}}
 ```
 
-省略字段保留；只在字段支持时用 null 清除。Skill fields 使用 display_name、summary、scope、files 等规范字段。文件库存每项为 path、media_type、content（标准 Base64 字节），保留 SKILL.md 及 references/scripts/assets 的完整路径与内容，不能只保存主正文。scope 为后端允许值，如 character_bound。未知字段拒绝。标准目录导入优先 `skill import`，避免手工重建库存。合集 fields 用 name、description 等当前规范字段。
+省略字段保留；只在字段支持时用 null 清除。Skill fields 使用 display_name、summary、scope、files 等规范字段。文件库存每项为 path、media_type、reference（私有 P2 Reference），保留 SKILL.md 及 references/scripts/assets 的完整路径与内容，不能只保存主正文。scope 为后端允许值，如 character_bound。未知字段拒绝。标准目录导入优先 `skill import`，避免手工重建库存。合集 fields 用 name、description 等当前规范字段。
 
 读取需 `catalog.skill.read` / `catalog.collection.read`；写入再需对应 `.write`；删除根资源需 `.delete`。完整正式阅读与草稿权限分别授予。
 

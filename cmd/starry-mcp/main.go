@@ -15,10 +15,16 @@ import (
 )
 
 func main() {
+	if os.Getenv("STARRY_BACKEND_URL") != "" || os.Getenv("STARRY_PUBLIC_WEB_URL") != "" || os.Getenv("STARRY_CAS_DIRECT_UPLOAD_ORIGIN") != "" {
+		log.Fatal("retired endpoint variables; configure explicit deployment")
+	}
 	cfg := gateway.Config{
-		BackendURL: os.Getenv("STARRY_BACKEND_URL"), ExchangeSecret: os.Getenv("STARRY_MCP_EXCHANGE_SECRET"),
-		PublicWebURL: os.Getenv("STARRY_PUBLIC_WEB_URL"), OAuthIssuer: os.Getenv("STARRY_MCP_OAUTH_ISSUER"),
-		ResourceURL: os.Getenv("STARRY_MCP_RESOURCE_URL"), CASDirectUploadOrigin: os.Getenv("STARRY_CAS_DIRECT_UPLOAD_ORIGIN"),
+		BackendURL: os.Getenv("STARRY_API_BASE"), ExchangeSecret: os.Getenv("STARRY_MCP_EXCHANGE_SECRET"),
+		PublicWebURL: os.Getenv("STARRY_WEB_BASE"), OAuthIssuer: os.Getenv("STARRY_MCP_OAUTH_ISSUER"),
+		ResourceURL: os.Getenv("STARRY_MCP_RESOURCE_URL"), FilesBase: os.Getenv("STARRY_FILES_BASE"), MediaBase: os.Getenv("STARRY_MEDIA_BASE"), Environment: os.Getenv("STARRY_ENVIRONMENT"), DeploymentID: os.Getenv("STARRY_DEPLOYMENT_ID"), DataRealmID: os.Getenv("STARRY_DATA_REALM_ID"), EntranceID: os.Getenv("STARRY_ACCESS_REGION"),
+	}
+	if cfg.EntranceID == "local" {
+		cfg.EntranceID = "custom"
 	}
 	for _, origin := range strings.Split(os.Getenv("STARRY_MCP_ALLOWED_ORIGINS"), ",") {
 		if origin = strings.TrimSpace(origin); origin != "" {

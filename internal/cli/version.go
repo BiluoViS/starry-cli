@@ -32,5 +32,5 @@ func versionInfo() map[string]any {
 		"deviceHostDiscovery": 1,
 		"workspaceHostLayout": 2, "workspaceCompilerReceiptAbi": 1,
 		"defaultEndpoints": map[string]string{"backendUrl": transport.ProductionBackendURL,
-			"publicWebUrl": transport.ProductionPublicWebURL, "casDirectUploadOrigin": transport.ProductionCASDirectUploadOrigin}}
+			"publicWebUrl": transport.ProductionPublicWebURL, "filesBase": transport.ProductionFilesBase, "mediaBase": transport.ProductionMediaBase, "environment": "production", "deploymentId": "production:official", "dataRealmId": "shared", "entranceId": "global", "filesProtocol": transport.FilesProtocol}}
 }

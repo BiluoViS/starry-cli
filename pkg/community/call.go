@@ -83,7 +83,7 @@ func (b *Client) Call(ctx context.Context, token, name string, data json.RawMess
 		if assets.IsCollaboration(name) {
 			return assets.Collaboration(ctx, b.Client, token, name, data)
 		}
-		if name == "assets_prepare_upload" || name == "assets_finalize_upload" || name == "assets_get_upload" {
+		if name == "assets_prepare_upload" || name == "assets_finalize_upload" || name == "assets_get_upload" || name == "assets_upload_status" || name == "assets_upload_grant" || name == "assets_cancel_upload" {
 			return assets.Media(ctx, b.Client, token, name, data)
 		}
 		if assets.IsPublication(name) {

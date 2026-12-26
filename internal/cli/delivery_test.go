@@ -87,7 +87,7 @@ func TestDurableAccountDeliveryCLI(t *testing.T) {
 				fmt.Fprint(w, `{"success":true,"data":{"state":"account_committed"}}`)
 			}))
 			defer server.Close()
-			t.Setenv("STARRY_BACKEND_URL", server.URL)
+			t.Setenv("STARRY_API_BASE", server.URL)
 			t.Setenv("STARRY_API_KEY", "stai_test")
 			t.Setenv("STARRY_CLI_CONFIG", "")
 			var stdout, stderr bytes.Buffer

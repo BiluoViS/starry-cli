@@ -57,8 +57,7 @@ Windows Installer 同时移除安装目录的 PATH 项。
 
 ## 连接配置
 
-发行包默认连接正式 API `https://api.dustarry.com`，网页 `https://dustarry.com`，
-图片直传 `https://upload.dustarry.com`。直接运行 `starry-cli login`，在浏览器
+发行包支持国际正式部署：API https://api.dustarry.com/api/、网页 https://dustarry.com/、Files https://files.dustarry.com/、Media https://media.dustarry.com/。中国大陆入口使用同一 deployment/realm 的 .cn 四基址；切换 issuer 后重新确认认证。首次运行先显式设置 STARRY_ACCESS_REGION=global（国际）或 cn（中国大陆），再运行 `starry-cli login`，在浏览器
 登录并批准需要的权限。无法自动打开时，手动打开 CLI 显示的授权 URL。
 默认等待 10 分钟；loopback 回跳仅监听本机随机端口，使用 PKCE、state 和 issuer
 校验。读与维护默认勾选，写权限需主动选择。需要新身份时使用
@@ -75,22 +74,17 @@ CLI 自动加锁续期和回写；不要复制 OAuth 配置并发使用。
 
 无浏览器环境也可使用网页生成的手工 `stai_` Key：
 通过环境变量安全设置用户自己的 `STARRY_API_KEY` 即可连接正式 API。
-自有部署可设置 `STARRY_BACKEND_URL`、`STARRY_PUBLIC_WEB_URL` 和
-`STARRY_CAS_DIRECT_UPLOAD_ORIGIN`；环境变量优先于私有配置，私有配置优先于默认值。
+自有部署可设置 `STARRY_API_BASE`、`STARRY_WEB_BASE` 和
+`STARRY_FILES_BASE`；环境变量优先于私有配置，私有配置优先于默认值。
 已有本地或测试配置保留原地址，使用正式环境时须显式更新地址；不自动转移旧凭证。
 自有部署需指定网页地址才生成内容链接。后端地址应为 HTTPS origin；
 本机开发允许回环 HTTP。
 
-图片直传默认媒体 origin 为 `https://upload.dustarry.com`。
-`r2.dustarry.com` 是网页静态资源镜像，不用于媒体直传。
-自有部署如更换媒体域名，用 `STARRY_CAS_DIRECT_UPLOAD_ORIGIN` 或配置字段
-casDirectUploadOrigin 指定可信 HTTPS origin。CLI 校验 prepare 返回地址必须与它完全匹配，
-只向 `/uploads/<ticket>` 发送无凭证 PUT。
-
+指定自托管时明确四基址、STARRY_ENVIRONMENT、STARRY_DEPLOYMENT_ID（包含环境）、STARRY_DATA_REALM_ID 和 STARRY_ACCESS_REGION（local）；缺配置不能回退官方。Files 请求仅使用控制面授权的相对 target 与短票，绝不传入账号令牌或跟随跳转。
 也可以用 `STARRY_CLI_CONFIG` 指向一个 JSON 配置文件：
 
 ```json
-{"backendUrl":"https://api.dustarry.com","apiKey":"用户自己的凭证","publicWebUrl":"https://dustarry.com","casDirectUploadOrigin":"https://upload.dustarry.com"}
+{"backendUrl":"https://api.dustarry.com/api/","apiKey":"用户自己的凭证","publicWebUrl":"https://dustarry.com/","filesBase":"https://files.dustarry.com/","mediaBase":"https://media.dustarry.com/","environment":"production","deploymentId":"production:official","dataRealmId":"shared","entranceId":"global"}
 ```
 
 macOS/Linux 配置文件权限须为 0600。不要把真实凭证放在命令参数、shell 历史、

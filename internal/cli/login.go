@@ -175,9 +175,11 @@ func runLoginWithBrowser(ctx context.Context, path string, timeout time.Duration
 	} else if !os.IsNotExist(err) {
 		return report(stderr, errors.New("cannot read credential config"))
 	}
+	if retiredEndpointEnv() {
+		return report(stderr, errors.New("retired endpoint variables; update explicit deployment configuration"))
+	}
 	configureEndpoints(&cfg)
-	client, err := community.NewClient(community.Config{BackendURL: cfg.BackendURL, PublicWebURL: cfg.PublicWebURL,
-		CASDirectUploadOrigin: cfg.CASDirectUploadOrigin})
+	client, err := community.NewClient(transportConfig(cfg))
 	if err != nil {
 		return report(stderr, err)
 	}

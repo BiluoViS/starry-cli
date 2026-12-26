@@ -55,12 +55,12 @@ func TestMCPShutdownDrainsInFlightRequest(t *testing.T) {
 	}
 	command := exec.Command(executable, "-test.run=^TestMCPShutdownHelper$")
 	for _, value := range os.Environ() {
-		if !strings.HasPrefix(value, "STARRY_MCP_") && !strings.HasPrefix(value, "STARRY_BACKEND_URL=") {
+		if !strings.HasPrefix(value, "STARRY_MCP_") && !strings.HasPrefix(value, "STARRY_API_BASE=") {
 			command.Env = append(command.Env, value)
 		}
 	}
 	command.Env = append(command.Env, "STARRY_MCP_SHUTDOWN_HELPER=1",
-		"STARRY_BACKEND_URL="+backend.URL, "STARRY_MCP_EXCHANGE_SECRET="+strings.Repeat("s", 32),
+		"STARRY_API_BASE="+backend.URL, "STARRY_MCP_EXCHANGE_SECRET="+strings.Repeat("s", 32),
 		"STARRY_MCP_LISTEN="+address)
 	var output bytes.Buffer
 	command.Stdout, command.Stderr = &output, &output

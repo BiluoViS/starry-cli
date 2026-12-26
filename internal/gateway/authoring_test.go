@@ -3,6 +3,7 @@ package gateway
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -113,11 +114,13 @@ func TestSkillAndCollectionToolsRequireSeparateGrants(t *testing.T) {
 			t.Fatal("ungranted tool exposed", name)
 		}
 	}
-	result, err := session.CallTool(context.Background(), &mcp.CallToolParams{Name: "catalog_update_skill", Arguments: map[string]any{
-		"requestKey": "large-skill", "fields": map[string]any{"files": []any{map[string]any{
-			"path": "references/long.md", "media_type": "text/markdown", "content": strings.Repeat("YWJj", 32<<10),
-		}}},
-	}})
+	members := make([]any, 250)
+	for i := range members {
+		var ref any
+		json.Unmarshal([]byte(`{"file":{"resourceId":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","revision":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","bytes":3,"mediaType":"text/markdown"},"visibility":"private","binding":{"kind":"attachment","targetId":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","revision":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}}`), &ref)
+		members[i] = map[string]any{"path": fmt.Sprintf("references/%d.md", i), "media_type": "text/markdown", "reference": ref}
+	}
+	result, err := session.CallTool(context.Background(), &mcp.CallToolParams{Name: "catalog_update_skill", Arguments: map[string]any{"requestKey": "large-skill", "fields": map[string]any{"files": members}}})
 	if err != nil || result.IsError || writes != 1 {
 		t.Fatal("complete Skill inventory failed", result, err, writes)
 	}

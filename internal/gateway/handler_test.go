@@ -382,7 +382,7 @@ func reflectValues(got, want url.Values) bool {
 }
 
 func TestHTTPOriginCredentialAndConfiguration(t *testing.T) {
-	for _, base := range []string{"http://remote.example", "https://user:password@example.com", "https://example.com/api", "https://example.com?url=other"} {
+	for _, base := range []string{"http://remote.example", "https://user:password@example.com", "https://example.com/wrong", "https://example.com?url=other"} {
 		if _, err := NewHandler(Config{BackendURL: base, ExchangeSecret: strings.Repeat("s", 32)}); err == nil {
 			t.Fatal("unsafe URL accepted", base)
 		}

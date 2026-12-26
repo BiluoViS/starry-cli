@@ -126,7 +126,7 @@ func TestHandlerPrivateConfig(t *testing.T) {
 	if err := os.WriteFile(path, raw, 0600); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("STARRY_BACKEND_URL", "")
+	t.Setenv("STARRY_API_BASE", "")
 	t.Setenv("STARRY_API_KEY", "")
 	cfg, err := loadConfig(path)
 	if err != nil || cfg.Handler == nil || validateHandler(cfg.Handler, cfg.APIKey) != nil {
@@ -253,7 +253,7 @@ func TestLocalStatePrivateBindingCorruptionResolutionAndCapacity(t *testing.T) {
 		t.Fatal("different binding accepted")
 	}
 	t.Setenv("STARRY_API_KEY", "")
-	t.Setenv("STARRY_BACKEND_URL", "")
+	t.Setenv("STARRY_API_BASE", "")
 	t.Setenv("STARRY_CLI_CONFIG", "")
 	var out, errOut bytes.Buffer
 	if Run(context.Background(), []string{"watch-state", "--state-file", cfg.StateFile}, nil, &out, &errOut) != 0 || !strings.Contains(out.String(), "running") {
