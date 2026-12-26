@@ -67,6 +67,81 @@ func TestFullUnicodeFieldCollectionRequiresValidOffsetsAndTermination(t *testing
 	}
 }
 
+func TestExportReadersRejectInvalidPagesAndVersionChanges(t *testing.T) {
+	const complete = `{"hasMore":false,"nextCursor":"","endReason":"complete"}`
+	const first = `{"hasMore":true,"nextCursor":"one","endReason":"limit"}`
+	const second = `{"hasMore":true,"nextCursor":"two","endReason":"limit"}`
+	for _, tt := range []struct {
+		name, secondVersion string
+		pages               []string
+		want                string
+	}{
+		{"explicit completion", "7", []string{first, complete}, ""},
+		{"wrong continuation reason", "7", []string{`{"hasMore":true,"nextCursor":"one","endReason":"complete"}`}, "invalid_page"},
+		{"omitted terminal hasMore", "7", []string{`{"nextCursor":"","endReason":"complete"}`}, "invalid_page"},
+		{"nonadjacent loop", "7", []string{first, second, first}, "continuation"},
+		{"version drift", "8", []string{first, complete}, "changed"},
+	} {
+		for _, content := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/content=%v", tt.name, content), func(t *testing.T) {
+				var calls atomic.Int32
+				server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					i := int(calls.Add(1)) - 1
+					if i >= len(tt.pages) || r.URL.Query().Get("cursor") != []string{"", "one", "two"}[i] {
+						t.Error("unexpected request", i, r.URL)
+						w.WriteHeader(http.StatusBadRequest)
+						return
+					}
+					version := "7"
+					if i > 0 {
+						version = tt.secondVersion
+					}
+					fmt.Fprintf(w, `{"success":true,"data":{"readingVersion":%q,"fields":[],"items":[],"page":%s}}`, version, tt.pages[i])
+				}))
+				defer server.Close()
+				client, _ := transport.NewClient(transport.Config{BackendURL: server.URL})
+				var err error
+				if content {
+					_, _, err = readContent(t.Context(), client, "token", "/api/v1/content", nil)
+				} else {
+					_, err = readCollection(t.Context(), client, "token", "/api/v1/items", nil, "7")
+				}
+				if tt.want == "" && err != nil || tt.want != "" && (err == nil || !strings.Contains(err.Error(), tt.want)) {
+					t.Fatalf("expected %q, got %v", tt.want, err)
+				}
+				if int(calls.Load()) != len(tt.pages) {
+					t.Fatalf("expected %d calls, got %d", len(tt.pages), calls.Load())
+				}
+			})
+		}
+	}
+}
+
+func TestPublishedExportCannotReplaceExplicitRevision(t *testing.T) {
+	const requested = "12345678-1234-4234-8234-123456789abc"
+	const unexpected = "12345678-1234-4234-8234-123456789abd"
+	var calls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		if r.URL.Path != "/api/v1/reading/assets/character/1000/dragon/content" || r.URL.Query().Get("revision") != requested {
+			t.Error("wrong request", r.URL)
+		}
+		fmt.Fprintf(w, `{"success":true,"data":{"revision":{"revision_id":%q},"fields":[],"items":[],"page":{"hasMore":false,"nextCursor":"","endReason":"complete"}}}`, unexpected)
+	}))
+	defer server.Close()
+	client, _ := transport.NewClient(transport.Config{BackendURL: server.URL})
+	output := filepath.Join(t.TempDir(), "draft.json")
+	_, err := exportFile(t.Context(), client, "token", "character", fileInput{
+		Source: "published", Owner: "1000", Slug: "dragon", Revision: requested, Output: output,
+	})
+	if err == nil || err.Error() != "export requires fixed revision" || calls.Load() != 1 {
+		t.Fatalf("unexpected revision was not rejected: %v, %d requests", err, calls.Load())
+	}
+	if _, err := os.Stat(output); !os.IsNotExist(err) {
+		t.Fatal("failed export produced output", err)
+	}
+}
+
 func TestImportResumeQueriesOriginalCommittedIntentAndNeverRetriesUnknown(t *testing.T) {
 	ctx := context.Background()
 	writes, reads := 0, 0

@@ -99,7 +99,7 @@ func Collaboration(ctx context.Context, client *transport.Client, token, name st
 		if !UUID.MatchString(in.ID) {
 			return nil, errors.New("invalid acquired Skill UUID")
 		}
-		return transport.ReadingResult(client.Request(ctx, "POST", "/api/v1/authoring/assets/skill/update-source", token, in))
+		return transport.ReadingObjectResult(client.Request(ctx, "POST", "/api/v1/authoring/assets/skill/update-source", token, in))
 	}
 	if name == "assets_plan_acquisition" {
 		var in AcquisitionPlanInput
@@ -114,7 +114,7 @@ func Collaboration(ctx context.Context, client *transport.Client, token, name st
 		}
 		body := map[string]any{"owner": in.Owner, "slug": in.Slug, "expectedRevision": in.Revision,
 			"mode": in.Mode, "strategy": in.Strategy}
-		return transport.ReadingResult(client.Request(ctx, "POST", "/api/v1/authoring/assets/"+in.Type+"/acquisition-plan", token, body))
+		return transport.ReadingObjectResult(client.Request(ctx, "POST", "/api/v1/authoring/assets/"+in.Type+"/acquisition-plan", token, body))
 	}
 	if name == "assets_acquire" {
 		var in AcquisitionInput
@@ -156,6 +156,7 @@ func Collaboration(ctx context.Context, client *transport.Client, token, name st
 		return transport.WriteResult(client.Do(ctx, "POST", "/api/v1/authoring/assets/"+in.Type+"/collaboration/"+action, token, in.RequestKey, body))
 	}
 	var path string
+	readResult := transport.ReadingResult
 	switch name {
 	case "assets_list_suggestions", "assets_list_comments":
 		var in SuggestionsInput
@@ -206,6 +207,8 @@ func Collaboration(ctx context.Context, client *transport.Client, token, name st
 			path += "/content?" + q.Encode()
 		} else if in.Cursor != "" || in.BodyLimit != nil {
 			return nil, errors.New("content side required")
+		} else {
+			readResult = transport.ReadingObjectResult
 		}
 	case "assets_list_notifications", "assets_get_inbox":
 		var in NotificationsInput
@@ -228,9 +231,11 @@ func Collaboration(ctx context.Context, client *transport.Client, token, name st
 		path = "/api/v1/reading/assets/notifications?"
 		if name == "assets_get_inbox" {
 			path = "/api/v1/reading/assets/inbox?"
+			readResult = transport.ReadingObjectResult
 		}
 		path += q.Encode()
 	case "assets_get_my_stats":
+		readResult = transport.ReadingObjectResult
 		var in StatsInput
 		if err := transport.DecodeInput(data, &in); err != nil {
 			return nil, err
@@ -242,7 +247,7 @@ func Collaboration(ctx context.Context, client *transport.Client, token, name st
 	default:
 		return nil, errors.New("unknown collaboration operation")
 	}
-	return transport.ReadingResult(client.Request(ctx, "GET", path, token, nil))
+	return readResult(client.Request(ctx, "GET", path, token, nil))
 }
 
 func IsCollaboration(name string) bool {

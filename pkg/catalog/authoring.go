@@ -89,5 +89,5 @@ func Operation(ctx context.Context, client *transport.Client, token string, data
 		}
 		path += "?" + url.Values{"action": {input.Action}, "requestKey": {input.RequestKey}}.Encode()
 	}
-	return transport.ReadingResult(client.Request(ctx, "GET", path, token, nil))
+	return transport.ReadingObjectResult(client.Request(ctx, "GET", path, token, nil))
 }

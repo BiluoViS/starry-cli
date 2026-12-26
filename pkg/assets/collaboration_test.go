@@ -107,7 +107,7 @@ func TestCollaborationLostResponseKeepsOriginalOperationIntent(t *testing.T) {
 	if !errors.As(err, &api) || api.Code != "outcome_unknown" || api.Retryable || writes.Load() != 1 {
 		t.Fatal("lost response automatically retried or lost its state", err, writes.Load())
 	}
-	if _, err := transport.ReadingResult(client.Request(context.Background(), http.MethodGet,
+	if _, err := transport.ReadingObjectResult(client.Request(context.Background(), http.MethodGet,
 		"/api/v1/authoring/operations?action=assets.character.suggestion-adopt&requestKey=original-adoption", "delegate", nil)); err != nil {
 		t.Fatal(err)
 	}

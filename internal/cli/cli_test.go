@@ -73,7 +73,7 @@ func TestCLIDirectExchangeReadPublishAndUnknown(t *testing.T) {
 
 func TestCredentialConfigAndAtomicCursor(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.json")
-	if err := os.WriteFile(path, []byte(`{"backendUrl":"https://example.com","apiKey":"stai_private"}`), 0600); err != nil {
+	if err := saveConfig(path, config{BackendURL: "https://example.com", APIKey: "stai_private"}); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("STARRY_BACKEND_URL", "")
@@ -82,11 +82,10 @@ func TestCredentialConfigAndAtomicCursor(t *testing.T) {
 	if _, err := loadConfig(path); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Chmod(path, 0644); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := loadConfig(path); err == nil {
-		t.Fatal("public credential file accepted")
+	assertCredentialPrivate(t, path)
+	publicPath := publicCredentialFixture(t, path)
+	if _, err := loadConfig(publicPath); err != errCredentialPrivacy {
+		t.Fatal("public credential did not fail specifically on privacy")
 	}
 	cursorPath := filepath.Join(t.TempDir(), "cursor")
 	if err := saveCursor(cursorPath, "one"); err != nil {
