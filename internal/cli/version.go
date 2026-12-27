@@ -30,6 +30,7 @@ func versionInfo() map[string]any {
 		"sourceDigest": SourceDigest, "sourceDirty": dirty, "builtAt": BuildTime,
 		"os": runtime.GOOS, "arch": runtime.GOARCH, "goVersion": runtime.Version(),
 		"deviceHostDiscovery": 1,
+		"workspaceHostLayout": 2, "workspaceCompilerReceiptAbi": 1,
 		"defaultEndpoints": map[string]string{"backendUrl": transport.ProductionBackendURL,
 			"publicWebUrl": transport.ProductionPublicWebURL, "casDirectUploadOrigin": transport.ProductionCASDirectUploadOrigin}}
 }

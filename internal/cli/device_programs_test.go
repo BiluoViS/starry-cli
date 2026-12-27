@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 )
 
@@ -16,6 +17,93 @@ func testLibraryComponents() map[string]any {
 		"service": map[string]any{"protocol": "starry-workspace", "version": 1},
 		"data":    map[string]any{"workspace": 1, "conversation": 1, "authoring": 2, "resource_envelope": 1},
 	}
+}
+
+const fixtureCompilerBuild = "48aa71f432b80f0a"
+
+func writeProgramTestInventory(t *testing.T, root string, inv programInventory) string {
+	t.Helper()
+	raw, err := json.Marshal(inv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(filepath.Join(root, "workspace-programs.json"), raw, 0600); err != nil {
+		t.Fatal(err)
+	}
+	return bytesDigest(raw)
+}
+
+// The receipt fixture verifies inventory and trusted identity consistency, not
+// execution of a real compiled FFI library. The complete component inventory
+// remains the same one used by the start/install tests.
+func addCompilerTestInventory(t *testing.T, root string, inv *programInventory) {
+	t.Helper()
+	data := inv.Components["data"].(map[string]any)
+	data["conversation"], data["authoring"] = 2, 4
+	inv.Components["rust"] = map[string]any{"native_compiler": fixtureCompilerBuild}
+	inv.Components["agent"] = map[string]any{"layout": 2}
+	name := map[string]string{"linux": "libstarry_prompt_compiler_ffi.so", "macos": "libstarry_prompt_compiler_ffi.dylib", "windows": "starry_prompt_compiler_ffi.dll"}[inv.Platform]
+	if name == "" {
+		t.Fatal("unsupported fixture platform")
+	}
+	write := func(name string, raw []byte) programFile {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(root, name), raw, 0600); err != nil {
+			t.Fatal(err)
+		}
+		return programFile{Path: name, Size: int64(len(raw)), SHA256: bytesDigest(raw)}
+	}
+	lib := write(name, []byte("compiler inventory fixture; never execute"))
+	inv.Compiler = &compilerReceipt{Version: 1, Provenance: "trusted_build_runtime_probe", Path: name,
+		Size: lib.Size, SHA256: lib.SHA256, Revision: strings.Repeat("a", 40), Content: bytesDigest([]byte("source")),
+		Build: fixtureCompilerBuild, ABI: "1", Schema: "starry-prompt-compiler-ffi-v1"}
+	slice := *inv
+	slice.Files = []programFile{lib}
+	raw, err := json.Marshal(slice)
+	if err != nil {
+		t.Fatal(err)
+	}
+	inv.Files = append(inv.Files, lib, write("workspace-compiler-ffi.json", raw))
+}
+
+func TestCompilerInventoryRequiresExactDataPairAndMatchingSlice(t *testing.T) {
+	root, pin := testNativePackage(t, "")
+	inv, err := verifyProgramPackage(root, pin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data := inv.Components["data"].(map[string]any)
+	data["conversation"] = 2
+	if compatibleLibraryComponents(inv.Components) {
+		t.Fatal("mixed data versions accepted")
+	}
+	data["authoring"] = 4
+	if compatibleLibraryComponents(inv.Components) {
+		t.Fatal("current data accepted without compiler identity")
+	}
+	inv.Components["rust"] = map[string]any{"native_compiler": fixtureCompilerBuild}
+	inv.Components["agent"] = map[string]any{"layout": 2}
+	check := func(want bool) {
+		t.Helper()
+		if _, err := verifyProgramPackage(root, writeProgramTestInventory(t, root, inv)); (err == nil) != want {
+			t.Fatalf("wanted valid=%t, got %v", want, err)
+		}
+	}
+	check(false)
+	addCompilerTestInventory(t, root, &inv)
+	check(true)
+	inv.Compiler.Build = "0000000000000000"
+	check(false)
+	inv.Compiler.Build = fixtureCompilerBuild
+	inv.Compiler.ABI = "2"
+	check(false)
+	inv.Compiler.ABI = "1"
+	inv.Compiler.Revision = strings.Repeat("b", 40)
+	check(false)
+	inv.Compiler.Revision = strings.Repeat("a", 40)
+	check(true)
+	inv.Compiler = nil
+	check(false)
 }
 
 func testNativePackage(t *testing.T, host string) (string, string) {

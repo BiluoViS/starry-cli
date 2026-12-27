@@ -25,6 +25,10 @@ CLI、可选格式宿主、能力清单和许可证应保持相邻。运行 `sta
 整个文件夹复制到助手客户端的 skills 目录，保留各自的 references。Windows MSI
 安装目录及便携包均包含这些目录；独立 Skills ZIP 也提供相同内容。安装 CLI 不会替你注册 Skills。
 
+安装或重启使用布局 2 的 Workspace Host 时，`--version` 输出应包含
+`workspaceHostLayout: 2` 和 `workspaceCompilerReceiptAbi: 1`。CLI 会校验
+安装包的编译器收据和动态库；升级 CLI 本身不迁移工作区。
+
 助手插件可通过 `STARRY_CLI_BIN` 提供经过平台、架构和内容摘要验证的
 可执行文件绝对路径。此时将下文
 `starry-cli` 替换为该入口（POSIX shell 为 `"$STARRY_CLI_BIN"`，PowerShell
