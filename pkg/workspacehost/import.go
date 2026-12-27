@@ -210,7 +210,7 @@ func (c *Client) validateDraftReadback(raw []byte, in DraftIntent) (DraftReadbac
 			view.Result = &DraftReceipt{r.ID, r.Type, false}
 			return view, nil
 		}
-	case "unknown", "rejected_before_start":
+	case "unknown", "rejected_before_start", "cancelled_before_start":
 		if v.Result == nil {
 			return view, nil
 		}
@@ -342,6 +342,8 @@ func draftIncomplete(state string) error {
 	switch state {
 	case "rejected_before_start":
 		return errors.New("original device import was rejected; correct the cause and explicitly review a new operation")
+	case "cancelled_before_start":
+		return errors.New("original device import was cancelled before it started; do not resend this operation; explicitly review a new operation")
 	default:
 		return errors.New("device import outcome unknown; run device import-status with the exact original selection before retrying")
 	}
@@ -433,6 +435,9 @@ func (c *Client) ImportDraft(ctx context.Context, grant string, in DraftIntent, 
 			c.releaseUnclaimedStage(ctx, grant, s, lease)
 			return DraftReceipt{}, draftIncomplete(v.State)
 		}
+		if v.State == "cancelled_before_start" {
+			return DraftReceipt{}, draftIncomplete(v.State)
+		}
 	}
 	if e != nil && !recoverableIngressReply(e) {
 		return DraftReceipt{}, e
@@ -443,6 +448,9 @@ func (c *Client) ImportDraft(ctx context.Context, grant string, in DraftIntent, 
 	}
 	if statusErr == nil && v.State == "rejected_before_start" {
 		c.releaseUnclaimedStage(ctx, grant, s, lease)
+		return DraftReceipt{}, draftIncomplete(v.State)
+	}
+	if statusErr == nil && v.State == "cancelled_before_start" {
 		return DraftReceipt{}, draftIncomplete(v.State)
 	}
 	return DraftReceipt{}, draftIncomplete("unknown")
