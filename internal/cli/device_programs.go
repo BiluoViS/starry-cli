@@ -224,7 +224,7 @@ func verifyProgramPackage(directory, pin string) (programInventory, error) {
 			return inventory, errors.New("Workspace package lacks a required service component")
 		}
 	}
-	for _, name := range []string{"starry-cli", "starry-format-host", "starry-forge"} {
+	for _, name := range []string{"starry-cli", "starry-format-host", "starry-forge", "starry-host-desktop"} {
 		path := "components/" + inventory.Release + "/bin/" + programName(name)
 		if entry, ok := listed[path]; !ok || !entry.Executable || entry.Size == 0 {
 			return inventory, errors.New("Workspace package lacks its complete CLI components")
@@ -241,7 +241,82 @@ func verifyProgramPackage(directory, pin string) (programInventory, error) {
 			return inventory, errors.New("Workspace package lacks its explicit SQLite library")
 		}
 	}
+	if err := verifyComponentProgramInventory(directory, inventory, listed); err != nil {
+		return inventory, err
+	}
 	return inventory, nil
+}
+
+// The component loader consumes its own manifest rather than workspace-programs.json.
+// Keep the two inventories identical for every component file so installation
+// permissions and native-image/signature validation cannot disagree with startup.
+type componentProgramFile struct {
+	programFile
+	Version string `json:"version"`
+}
+
+type componentProgramInventory struct {
+	Version               int                    `json:"schema_version"`
+	Release               string                 `json:"release"`
+	Platform              string                 `json:"platform"`
+	Architecture          string                 `json:"architecture"`
+	BuiltinManifestSHA256 string                 `json:"builtin_manifest_sha256"`
+	Files                 []componentProgramFile `json:"files"`
+	NoticeFiles           []programFile          `json:"notice_files"`
+}
+
+func verifyComponentProgramInventory(directory string, outer programInventory, listed map[string]programFile) error {
+	fail := errors.New("Workspace component and program inventories disagree")
+	entry, ok := listed["agent-components.json"]
+	if !ok || entry.Executable || entry.Size == 0 {
+		return fail
+	}
+	raw, err := smallRegular(filepath.Join(directory, entry.Path), 8<<20)
+	var inner componentProgramInventory
+	if err != nil || int64(len(raw)) != entry.Size || bytesDigest(raw) != entry.SHA256 ||
+		transport.DecodeInputBounded(raw, &inner, 8<<20) != nil ||
+		inner.Version != 1 || inner.Release != outer.Release ||
+		inner.Platform != outer.Platform || inner.Architecture != outer.Architecture ||
+		!validDigest(inner.BuiltinManifestSHA256) {
+		return fail
+	}
+	prefix := "components/" + outer.Release + "/bin/"
+	required := map[string]bool{prefix + "file-capabilities.json": false}
+	for _, name := range []string{"starry-cli", "starry-format-host", "starry-forge", "starry-host-desktop"} {
+		required[prefix+programName(name)] = true
+	}
+	seen := map[string]bool{}
+	for _, component := range inner.Files {
+		file := component.programFile
+		executable, known := required[file.Path]
+		if !known || seen[file.Path] || executable != file.Executable || listed[file.Path] != file {
+			return fail
+		}
+		seen[file.Path] = true
+	}
+	if len(seen) != len(required) {
+		return fail
+	}
+	for _, notice := range inner.NoticeFiles {
+		if notice.Executable || !strings.HasPrefix(notice.Path, prefix) ||
+			!strings.HasSuffix(notice.Path, ".NOTICES") || seen[notice.Path] || listed[notice.Path] != notice {
+			return fail
+		}
+		seen[notice.Path] = true
+	}
+	for path := range listed {
+		if strings.HasPrefix(path, prefix) && !seen[path] {
+			return fail
+		}
+	}
+	// The desktop runtime is copied both to the workspace root and alongside
+	// Forge. The paired preview must be exactly the root runtime shipped.
+	root := listed[programName("starry-host-desktop")]
+	nested := listed[prefix+programName("starry-host-desktop")]
+	if root.SHA256 != nested.SHA256 || root.Size != nested.Size {
+		return fail
+	}
+	return nil
 }
 
 func compatibleLibraryComponents(components map[string]any) bool {
