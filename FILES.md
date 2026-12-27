@@ -152,4 +152,4 @@ MCP 宿主仅提供已获授权的本地 bytes，调用 assets_prepare_upload、
 media download 使用工作区 id/mediaRole 或固定 owner/slug/revision/fileRefId。先读取权威私有 Reference，再获取 GET 短票，按 immutable revision 和摘要续传；绝不读取旧 href。校验总大小和 SHA256 后原子无覆盖落盘，失败保留独立 partial 供同一引用续传。
 
 
-Held delivery bytes: local-only `starry-cli asset delivery-download --input -` accepts `{type,requestKey,kind,output}` with `kind=payload` (repository,revision), `media` (accountAssetId), or `skill-member` (digest). This resolves the frozen account selector and downloads exclusively through Files V1. It never exports a bearer, ticket or local path to MCP.
+Held delivery bytes: local-only `starry-cli asset delivery-download --input -` accepts `{type,requestKey,kind,output}` with `kind=media` (`accountAssetId`). Structured payloads and Skill text files live in PostgreSQL and are read via the catalog/delivery JSON endpoints, while binary media resolves the frozen account selector and downloads exclusively through Files V1. It never exports a bearer, ticket or local path to MCP.
