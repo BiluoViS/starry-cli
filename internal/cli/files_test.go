@@ -67,6 +67,176 @@ func TestFullUnicodeFieldCollectionRequiresValidOffsetsAndTermination(t *testing
 	}
 }
 
+func TestExportReadersRejectInvalidPagesAndVersionChanges(t *testing.T) {
+	const complete = `{"hasMore":false,"nextCursor":"","endReason":"complete"}`
+	const first = `{"hasMore":true,"nextCursor":"one","endReason":"limit"}`
+	const second = `{"hasMore":true,"nextCursor":"two","endReason":"limit"}`
+	for _, tt := range []struct {
+		name, secondVersion string
+		pages               []string
+		want                string
+	}{
+		{"explicit completion", "7", []string{first, complete}, ""},
+		{"wrong continuation reason", "7", []string{`{"hasMore":true,"nextCursor":"one","endReason":"complete"}`}, "invalid_page"},
+		{"omitted terminal hasMore", "7", []string{`{"nextCursor":"","endReason":"complete"}`}, "invalid_page"},
+		{"nonadjacent loop", "7", []string{first, second, first}, "continuation"},
+		{"version drift", "8", []string{first, complete}, "changed"},
+	} {
+		for _, content := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/content=%v", tt.name, content), func(t *testing.T) {
+				var calls atomic.Int32
+				server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					i := int(calls.Add(1)) - 1
+					if i >= len(tt.pages) || r.URL.Query().Get("cursor") != []string{"", "one", "two"}[i] {
+						t.Error("unexpected request", i, r.URL)
+						w.WriteHeader(http.StatusBadRequest)
+						return
+					}
+					version := "7"
+					if i > 0 {
+						version = tt.secondVersion
+					}
+					fmt.Fprintf(w, `{"success":true,"data":{"readingVersion":%q,"fields":[],"items":[],"page":%s}}`, version, tt.pages[i])
+				}))
+				defer server.Close()
+				client, _ := transport.NewClient(transport.Config{BackendURL: server.URL})
+				var err error
+				if content {
+					_, _, err = readContent(t.Context(), client, "token", "/api/v1/content", nil)
+				} else {
+					_, err = readCollection(t.Context(), client, "token", "/api/v1/items", nil, "7")
+				}
+				if tt.want == "" && err != nil || tt.want != "" && (err == nil || !strings.Contains(err.Error(), tt.want)) {
+					t.Fatalf("expected %q, got %v", tt.want, err)
+				}
+				if int(calls.Load()) != len(tt.pages) {
+					t.Fatalf("expected %d calls, got %d", len(tt.pages), calls.Load())
+				}
+			})
+		}
+	}
+}
+
+func TestExportContentComparesExactEntityVersion(t *testing.T) {
+	const id = "12345678-1234-4234-8234-123456789abc"
+	const firstVersion int64 = 9007199254740992
+	for _, secondVersion := range []int64{firstVersion, firstVersion + 1} {
+		t.Run(fmt.Sprint(secondVersion), func(t *testing.T) {
+			var calls atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch calls.Add(1) {
+				case 1:
+					if r.URL.Query().Get("cursor") != "" {
+						t.Error("unexpected first cursor")
+					}
+					fmt.Fprintf(w, `{"success":true,"data":{"id":%q,"version":%d,"readingVersion":"7","fields":[],"items":[],"page":{"hasMore":true,"nextCursor":"one","endReason":"limit"}}}`, id, firstVersion)
+				case 2:
+					if r.URL.Query().Get("cursor") != "one" {
+						t.Error("unexpected continuation")
+					}
+					fmt.Fprintf(w, `{"success":true,"data":{"id":%q,"version":%d,"readingVersion":"7","fields":[],"items":[],"page":{"hasMore":false,"nextCursor":"","endReason":"complete"}}}`, id, secondVersion)
+				default:
+					t.Error("unexpected extra page")
+					w.WriteHeader(http.StatusBadRequest)
+				}
+			}))
+			defer server.Close()
+			client, err := transport.NewClient(transport.Config{BackendURL: server.URL})
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, _, err = readContent(t.Context(), client, "token", "/api/v1/content", nil)
+			if secondVersion == firstVersion {
+				if err != nil {
+					t.Fatalf("same exact int64 version rejected: %v", err)
+				}
+			} else if err == nil || !strings.Contains(err.Error(), "content changed") {
+				t.Fatalf("distinct int64 entity versions accepted: %v", err)
+			}
+			if calls.Load() != 2 {
+				t.Fatalf("unexpected page count %d", calls.Load())
+			}
+		})
+	}
+}
+func TestPublishedExportCannotReplaceExplicitRevision(t *testing.T) {
+	const requested = "12345678-1234-4234-8234-123456789abc"
+	const unexpected = "12345678-1234-4234-8234-123456789abd"
+	var calls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		if r.URL.Path != "/api/v1/reading/assets/character/1000/dragon/content" || r.URL.Query().Get("revision") != requested {
+			t.Error("wrong request", r.URL)
+		}
+		fmt.Fprintf(w, `{"success":true,"data":{"revision":{"revision_id":%q},"fields":[],"items":[],"page":{"hasMore":false,"nextCursor":"","endReason":"complete"}}}`, unexpected)
+	}))
+	defer server.Close()
+	client, _ := transport.NewClient(transport.Config{BackendURL: server.URL})
+	output := filepath.Join(t.TempDir(), "draft.json")
+	_, err := exportFile(t.Context(), client, "token", "character", fileInput{
+		Source: "published", Owner: "1000", Slug: "dragon", Revision: requested, Output: output,
+	})
+	if err == nil || err.Error() != "export requires fixed revision" || calls.Load() != 1 {
+		t.Fatalf("unexpected revision was not rejected: %v, %d requests", err, calls.Load())
+	}
+	if _, err := os.Stat(output); !os.IsNotExist(err) {
+		t.Fatal("failed export produced output", err)
+	}
+}
+
+func TestWorkspaceExportRejectsChangedOriginalMediaBeforeFormat(t *testing.T) {
+	const id = "12345678-1234-4234-8234-123456789abc"
+	const asset = "12345678-1234-4234-8234-123456789abd"
+	const base = "/api/v1/reading/catalog/worldbooks/" + id
+	const page = `{"hasMore":false,"nextCursor":"","endReason":"complete"}`
+	declared := strings.Repeat("a", 64)
+	data := []byte("different synthetic original media")
+	digest := fmt.Sprintf("%x", sha256.Sum256(data))
+	var contentCalls, entryCalls, deliveryCalls, byteCalls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			t.Error("workspace export attempted a write")
+		}
+		switch r.URL.Path {
+		case base:
+			contentCalls.Add(1)
+			media := fmt.Sprintf(`[{"role":"cover","hash":%q}]`, declared)
+			fmt.Fprintf(w, `{"success":true,"data":{"id":%q,"version":1,"readingVersion":"7","fields":[{"path":"exportIssues","encoding":"json","length":2},{"path":"media","encoding":"json","length":%d}],"items":[{"path":"exportIssues","encoding":"json","length":2,"offset":0,"text":"[]"},{"path":"media","encoding":"json","length":%d,"offset":0,"text":%q}],"page":%s}}`, id, len(media), len(media), media, page)
+		case base + "/entries":
+			entryCalls.Add(1)
+			fmt.Fprintf(w, `{"success":true,"data":{"readingVersion":"7","items":[],"page":%s}}`, page)
+		case base + "/media/cover":
+			deliveryCalls.Add(1)
+			fmt.Fprintf(w, `{"success":true,"data":{"role":"cover","hash":%q,"assetId":%q,"href":%q}}`, digest, asset, "http://"+r.Host+"/bytes")
+		case "/bytes":
+			byteCalls.Add(1)
+			w.Write(data)
+		default:
+			t.Error("unexpected request", r.URL.Path)
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer server.Close()
+	client, err := transport.NewClient(transport.Config{BackendURL: server.URL})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	output := filepath.Join(dir, "draft.json")
+	_, err = exportFile(t.Context(), client, "token", "worldbook", fileInput{
+		Source: "workspace", ID: id, Output: output,
+	})
+	if err == nil || err.Error() != "original media changed during export" {
+		t.Fatalf("declared original changed without correct rejection: %v", err)
+	}
+	if contentCalls.Load() != 1 || entryCalls.Load() != 1 || deliveryCalls.Load() != 1 || byteCalls.Load() != 1 {
+		t.Fatalf("unexpected requests content=%d entries=%d delivery=%d bytes=%d", contentCalls.Load(), entryCalls.Load(), deliveryCalls.Load(), byteCalls.Load())
+	}
+	entries, readErr := os.ReadDir(dir)
+	if readErr != nil || len(entries) != 0 {
+		t.Fatalf("failed export left output or staging: %v, %v", entries, readErr)
+	}
+}
 func TestImportResumeQueriesOriginalCommittedIntentAndNeverRetriesUnknown(t *testing.T) {
 	ctx := context.Background()
 	writes, reads := 0, 0
