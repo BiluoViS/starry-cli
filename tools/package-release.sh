@@ -32,6 +32,12 @@ if [ -n "$(git -C "$repo_dir" status --porcelain)" ]; then
   echo "Release packaging requires a clean committed source tree." >&2
   exit 1
 fi
+locked_go=$(python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); from release_source import locked_go_version; print(locked_go_version())' "$repo_dir/tools")
+actual_go=$(GOWORK=off GOTOOLCHAIN=local go env GOVERSION)
+if [ "$actual_go" != "$locked_go" ]; then
+  echo "Release requires $locked_go; found $actual_go." >&2
+  exit 1
+fi
 GOWORK=off GOTOOLCHAIN=local go -C "$repo_dir" mod edit -json |
   python3 -c 'import json,sys; m=json.load(sys.stdin); sys.exit("Release source may not use Go module replacements." if m.get("Replace") else 0)'
 staging_dir=$(mktemp -d "${TMPDIR:-/tmp}/starry-cli-package.XXXXXX")

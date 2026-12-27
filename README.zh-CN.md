@@ -58,7 +58,7 @@ macOS/Linux：`device backup-export --origin URL --workspace ID --instance ID --
 ## Skill 与开发
 
 - 助手可按需安装[社区](skills/starry-community/SKILL.md)、[角色](skills/starry-character/SKILL.md)、[世界书](skills/starry-worldbook/SKILL.md)或 [Skill 与合集](skills/starry-assets/SKILL.md)。发行页也提供独立的 Skills 压缩包。
-- 导入、导出和图片操作见[文件操作](FILES.md)。Go 项目可使用 [`pkg/community`](pkg/community) SDK；Go 1.25 或更新版本可分别运行 `GOWORK=off go build ./cmd/starry-cli`、`GOWORK=off go build ./cmd/starry-mcp`。CLI 不导入 MCP SDK 或 gateway。
+- 导入、导出和图片操作见[文件操作](FILES.md)。Go 项目可使用 [`pkg/community`](pkg/community) SDK；Go 1.26.12 或更新版本（正式发行构建固定 1.26.12）可分别运行 `GOWORK=off go build ./cmd/starry-cli`、`GOWORK=off go build ./cmd/starry-mcp`。CLI 不导入 MCP SDK 或 gateway。
 
 ## 许可证
 

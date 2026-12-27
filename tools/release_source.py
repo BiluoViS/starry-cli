@@ -2,6 +2,7 @@
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 import subprocess
 import tempfile
@@ -31,6 +32,19 @@ def snapshot(repo):
     return {**revision(repo), "sourceDigest": hashlib.sha256(encoded).hexdigest(), "files": inventory}
 
 
+def locked_go_version(repo=ROOT):
+    match = re.search(r"(?m)^go ([0-9]+\.[0-9]+\.[0-9]+)$",
+                      (repo / "go.mod").read_text(encoding="utf-8"))
+    if not match:
+        raise ValueError("release requires an exact patched Go version in go.mod")
+    return "go" + match.group(1)
+
+
+def check_go_build_version(build_info, expected):
+    header = build_info[0].rsplit(None, 1) if build_info else []
+    if len(header) != 2 or header[-1] != expected:
+        raise ValueError("Go binary toolchain does not match locked release")
+
 def verify_go_binary(input_file, name, commit):
     program, target_os, target_arch = name.removeprefix("starry-").split("-")
     entry = f"github.com/allenvissong-source/starry-cli/cmd/starry-{program}"
@@ -42,6 +56,7 @@ def verify_go_binary(input_file, name, commit):
             ["go", "version", "-m", str(path)], text=True,
             env={**os.environ, "GOWORK": "off", "GOTOOLCHAIN": "local"},
         ).splitlines()
+    check_go_build_version(build_info, locked_go_version())
     rows = [line.split("\t")[1:] for line in build_info[1:]]
     settings = dict(row[1].split("=", 1) for row in rows if len(row) == 2 and row[0] == "build")
     required = {"vcs": "git", "vcs.revision": commit, "vcs.modified": "false",
