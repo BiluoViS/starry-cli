@@ -74,7 +74,7 @@ func saveConfig(path string, cfg config) error {
 	if err != nil || len(raw) > 16<<10 {
 		return errors.New("credential config exceeds limit")
 	}
-	file, err := os.CreateTemp(filepath.Dir(path), ".starry-credentials-*")
+	file, err := createCredentialTemp(filepath.Dir(path))
 	if err != nil {
 		return errors.New("cannot create private credential file")
 	}

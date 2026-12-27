@@ -50,7 +50,7 @@ macOS/Linux 执行 `tar -xzf <发行包>`；Windows 执行 `tar -xf <发行包>`
 `{name, avatar?, description?}`。用户在确认页编辑、选择或取消草稿，也可手动
 填写或复用已有身份；新身份在批准时创建，登录后通过 identity list 获取 ID。
 
-配置自动保存在用户配置目录/starry-cli/config.json，Unix 目录 0700、文件 0600。
+配置自动保存在用户配置目录/starry-cli/config.json，Unix 目录 0700、文件 0600。Windows 保存时设置当前用户与系统的私有 ACL，不继承父目录的文件访问授权。
 macOS 位于 `~/Library/Application Support`，Linux 位于 XDG_CONFIG_HOME 或
 `~/.config`，Windows 位于 `%AppData%`。Windows 使用系统提供的私有用户目录 ACL。
 自定义文件可用 STARRY_CLI_CONFIG 或 --config，父目录须已存在且私有。
@@ -77,7 +77,7 @@ casDirectUploadOrigin 指定可信 HTTPS origin。CLI 校验 prepare 返回地�
 {"backendUrl":"https://api.dustarry.com","apiKey":"用户自己的凭证","publicWebUrl":"https://dustarry.com","casDirectUploadOrigin":"https://upload.dustarry.com"}
 ```
 
-macOS/Linux 配置文件权限须为 0600。不要把真实凭证放在命令参数、shell 历史、
+macOS/Linux 配置文件权限须为 0600 或更严格；Windows 读取凭证时核对私有 ACL，拒绝向其他普通账户开放的文件。不要把真实凭证放在命令参数、shell 历史、
 版本库或聊天中；CLI 不需要服务器 exchange secret。
 手工 Key 不自动轮换，通过网页管理页轮换和撤销；使用浏览器 login 前解除
 STARRY_API_KEY 环境覆盖。OAuth 刷新响应丢失时不自动重放，必要时重新 login。

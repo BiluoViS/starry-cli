@@ -210,10 +210,7 @@ func TestConcurrentOAuthRefreshPersistReuseGrantChangeAndLogout(t *testing.T) {
 	if err != nil || cfg.APIKey != "stro_rotation-2" || cfg.AccessToken == "" {
 		t.Fatal("rotation was not persisted", err)
 	}
-	info, _ := os.Stat(path)
-	if info.Mode().Perm() != 0600 {
-		t.Fatal("credential file not private")
-	}
+	assertCredentialPrivate(t, path)
 	if err := p.logout(context.Background()); err != nil {
 		t.Fatal(err)
 	}
