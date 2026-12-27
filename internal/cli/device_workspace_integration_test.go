@@ -55,7 +55,7 @@ func TestDeviceCLIInstallAgainstDartWorkspace(t *testing.T) {
 	}
 }
 
-func TestDeviceCLIRepairsDartBackupOffline(t *testing.T) {
+func TestDeviceCLIRepairsDartBackupUsingAdminHost(t *testing.T) {
 	if os.Getenv("STARRY_DEVICE_WORKSPACE_TEST") != "isolated-fixture-v1" {
 		t.Skip("started by the isolated Dart Workspace fixture")
 	}

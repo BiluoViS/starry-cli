@@ -16,27 +16,7 @@ import (
 // operations. A prepared distribution can replace the inert companion fixtures.
 func TestFixedContentCLIBackupRestoreAgainstAOT(t *testing.T) {
 	skipUnlessUnix(t)
-	distribution := os.Getenv("STARRY_WORKSPACE_TEST_DISTRIBUTION")
-	host, cli := os.Getenv("STARRY_WORKSPACE_HOST_TEST_EXECUTABLE"), os.Getenv("STARRY_DEVICE_CLI_TEST_EXECUTABLE")
-	var packageSource, packageDigest string
-	if distribution != "" {
-		packageSource = distribution
-		raw, err := os.ReadFile(filepath.Join(distribution, "workspace-programs.json"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		packageDigest = bytesDigest(raw)
-		inventory, err := verifyProgramPackage(distribution, packageDigest)
-		if err != nil {
-			t.Fatal(err)
-		}
-		cli = filepath.Join(distribution, "components", inventory.Release, "bin", programName("starry-cli"))
-		t.Logf("validated complete distribution: %s; %d files", packageDigest, len(inventory.Files))
-	} else if filepath.IsAbs(host) && filepath.IsAbs(cli) {
-		packageSource, packageDigest = testNativePackage(t, host)
-	} else {
-		t.Skip("requires current real CLI and AOT Host")
-	}
+	packageSource, packageDigest, cli := realCLITestDistribution(t)
 	temporary, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -172,6 +152,7 @@ func TestFixedContentCLIBackupRestoreAgainstAOT(t *testing.T) {
 			t.Fatal(err)
 		}
 		pin := bytesDigest(raw)
+		distribution := os.Getenv("STARRY_WORKSPACE_TEST_DISTRIBUTION")
 		if distribution == "" || pin == packageDigest {
 			t.Fatal("upgrade requires two distinct full distributions")
 		}

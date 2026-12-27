@@ -377,3 +377,41 @@ func TestCompletePackageInstallIsAtomicAndRejectsUnlistedOrChangedAssets(t *test
 		t.Fatal("unlisted dynamic library accepted")
 	}
 }
+
+// realCLITestDistribution selects the same verified package in lifecycle and content tests.
+func realCLITestDistribution(t *testing.T) (string, string, string) {
+	t.Helper()
+	distribution := os.Getenv("STARRY_WORKSPACE_TEST_DISTRIBUTION")
+	host, cli := os.Getenv("STARRY_WORKSPACE_HOST_TEST_EXECUTABLE"), os.Getenv("STARRY_DEVICE_CLI_TEST_EXECUTABLE")
+	var packageSource, packageDigest string
+	if distribution != "" {
+		packageSource = distribution
+		raw, err := os.ReadFile(filepath.Join(distribution, "workspace-programs.json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		packageDigest = bytesDigest(raw)
+		inventory, err := verifyProgramPackage(distribution, packageDigest)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cli = filepath.Join(distribution, "components", inventory.Release, "bin", programName("starry-cli"))
+		t.Logf("validated complete distribution: %s; %d files", packageDigest, len(inventory.Files))
+	} else if filepath.IsAbs(host) && filepath.IsAbs(cli) {
+		packageSource, packageDigest = testNativePackage(t, host)
+	} else {
+		t.Skip("requires current real CLI and AOT Host")
+	}
+	return packageSource, packageDigest, cli
+}
+
+func TestRealCLITestDistributionUsesVerifiedCompleteInventory(t *testing.T) {
+	root, pin := testNativePackage(t, "")
+	t.Setenv("STARRY_WORKSPACE_TEST_DISTRIBUTION", root)
+	t.Setenv("STARRY_WORKSPACE_HOST_TEST_EXECUTABLE", filepath.Join(root, "must-not-use-host"))
+	t.Setenv("STARRY_DEVICE_CLI_TEST_EXECUTABLE", filepath.Join(root, "must-not-use-cli"))
+	source, digest, cli := realCLITestDistribution(t)
+	if source != root || digest != pin || cli != filepath.Join(root, "components", "v1", "bin", programName("starry-cli")) {
+		t.Fatal("supplied verified distribution was not the sole selected test package")
+	}
+}
