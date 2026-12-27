@@ -11,7 +11,7 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-func createBackupSnapshot() (*os.File, error) {
+func createPrivateDeviceSnapshot(prefix string) (*os.File, error) {
 	dir, err := filepath.Abs(os.TempDir())
 	if err != nil {
 		return nil, err
@@ -22,11 +22,11 @@ func createBackupSnapshot() (*os.File, error) {
 	}
 	drive := filepath.VolumeName(dir)
 	if len(drive) != 2 || drive[1] != ':' {
-		return nil, errors.New("private edition snapshot requires a local volume")
+		return nil, errors.New("private device snapshot requires a local volume")
 	}
 	root, err := windows.UTF16PtrFromString(drive + `\`)
 	if err != nil || windows.GetDriveType(root) != windows.DRIVE_FIXED {
-		return nil, errors.New("private edition snapshot requires a local fixed volume")
+		return nil, errors.New("private device snapshot requires a local fixed volume")
 	}
 	user, err := windows.GetCurrentProcessToken().GetTokenUser()
 	if err != nil {
@@ -42,7 +42,7 @@ func createBackupSnapshot() (*os.File, error) {
 	if _, err := rand.Read(entropy[:]); err != nil {
 		return nil, err
 	}
-	path := filepath.Join(dir, ".starry-edition-archive-"+hex.EncodeToString(entropy[:]))
+	path := filepath.Join(dir, prefix+hex.EncodeToString(entropy[:]))
 	name, err := windows.UTF16PtrFromString(path)
 	if err != nil {
 		return nil, err
@@ -58,7 +58,7 @@ func createBackupSnapshot() (*os.File, error) {
 	f := os.NewFile(uintptr(handle), path)
 	if f == nil {
 		windows.CloseHandle(handle)
-		return nil, errors.New("cannot open private edition snapshot")
+		return nil, errors.New("cannot open private device snapshot")
 	}
 	return f, nil
 }

@@ -94,7 +94,7 @@ func privateSnapshot(ctx context.Context, source io.Reader, size int64) (io.Read
 		}
 		return bytes.NewReader(b), func() {}, nil
 	}
-	f, err := createBackupSnapshot()
+	f, err := createPrivateDeviceSnapshot(".starry-edition-archive-")
 	if err != nil {
 		return nil, nil, bad
 	}
