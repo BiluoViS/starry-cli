@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -119,7 +120,38 @@ func TestFixedContentCLIBackupRestoreAgainstAOT(t *testing.T) {
 	if err := os.WriteFile(source, []byte(`{"spec":"chara_card_v2","spec_version":"2.0","data":{"name":"Offline A","description":"Exact A","personality":"quiet","scenario":"lighthouse","first_mes":"Hello","mes_example":"","creator_notes":"","system_prompt":"","post_history_instructions":"","alternate_greetings":[],"tags":[],"creator":"Fixture","character_version":"1","extensions":{},"character_book":{"name":"Exact lore","extensions":{},"entries":[{"keys":["lore"],"content":"Original lore A.","enabled":true,"insertion_order":7,"extensions":{}}]}}}`), 0600); err != nil {
 		t.Fatal(err)
 	}
-	imported := local(0, "import-draft", "--type", "character", "--format", "json", "--input", source, "--operation-id", "import-A")
+	// Each local renewal issues a new grant. Hold one isolated writer grant for
+	// capability, staging and same-operation recovery instead of silently renewing.
+	canonical, err := canonicalWorkspaceRoot(roots[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	current, grant, err := connectLocalCredential(context.Background(), canonical, credentials[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, _, err := discoverLocalService(context.Background(), canonical)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cap, err := current.DraftImportTarget(context.Background(), grant)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sourceBytes, err := os.ReadFile(source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	draftGrant := filepath.Join(temporary, "import-writer-grant")
+	if err = os.WriteFile(draftGrant, []byte(grant), 0600); err != nil {
+		t.Fatal(err)
+	}
+	imported := run("import-draft", "--origin", cfg.Origin, "--workspace", cfg.WorkspaceID,
+		"--instance", cfg.InstanceID, "--components", cfg.ComponentsDigest, "--grant-file", draftGrant,
+		"--library-key", cap.LibraryKey, "--generation", strconv.FormatInt(cap.Generation, 10),
+		"--target-revision", strconv.FormatInt(cap.Revision, 10), "--sha256", bytesDigest(sourceBytes),
+		"--size", strconv.Itoa(len(sourceBytes)), "--confirm-device-import", "--type", "character", "--format", "json",
+		"--input", source, "--operation-id", "import-A")
 	role, ok := imported["id"].(string)
 	if !ok {
 		t.Fatal("missing imported draft")

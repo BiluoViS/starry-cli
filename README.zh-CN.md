@@ -49,9 +49,13 @@ macOS/Linux：`device backup-export --origin URL --workspace ID --instance ID --
 
 ### 将本地文件导入为设备草稿
 
-`device import-draft --origin URL --workspace ID --instance ID --components SHA256 --grant-file 写授权文件 --type character --format json --input 角色文件绝对路径 --operation-id 本次操作号`
+1. 用 `device preview-import --input 文件绝对路径` 离线识别，记下格式、类型、字节数和 SHA-256。
+2. 用 `device import-target --origin URL --workspace ID --instance ID --components SHA256 --grant-file 写授权文件` 核对目标设备、本地库、设备代际和库修订。
+3. 保持相同 Host 和授权参数，再运行 `device import-draft --library-key local --generation N --target-revision R --type 类型 --format 格式 --input 文件绝对路径 --size 字节数 --sha256 文件摘要 --operation-id 本次操作号 --confirm-device-import`。只有确认需要导入角色卡内嵌世界书时，才加 `--include-embedded-worldbooks`。
 
-需要同一 Host 的读写授权，`--edition-pairing-file` 的只读邀请不能写入。纯终端首启时，工作区所有者可通过明确身份参数的 `device pair` 配对：以 `STARRY_DEVICE_TICKET` 私下传入该目录中 Host 生成的 `runtime/pairing-ticket`，不要展示票据。导入不需要云登录。结果是设备草稿（含内嵌世界书），不成为正式交付、已安装版、同步或发布。结果不明时，用**相同操作号和未变动的文件字节**重试。文件上限为 64 MiB；角色支持 `json/png/charx/starry`，世界书支持 `json`，Skill 支持 `md/zip/starry`，合集支持 `starry`。
+必须有该 Host 的写授权；只读邀请、仅聊天的配对授权不够。纯终端首启时可以通过 `STARRY_DEVICE_TICKET` 私下从对应 Host 的 `runtime/pairing-ticket` 配对，不展示凭据。单文件上限 64 MiB。只建本机草稿，不安装、同步或向官方发布。
+
+如果应答丢了，先用 `device import-status` 按原 Host、原写授权、库、代际、修订、类型、格式、大小、SHA-256、操作号和导入选项查原操作，不带 `--input` 和 `--confirm-device-import`。不要换成新的修订或重新上传。换代或换授权后，不能把新请求当作原操作回执。
 
 要选用固定版，先用导入所得草稿 ID 执行 `device source-graph --workspace-root 私有库绝对目录 --credential-file 写凭证绝对路径 --id 草稿ID`，再将返回的 `revision` 用于 `device freeze --workspace-root 私有库绝对目录 --credential-file 写凭证绝对路径 --id 草稿ID --expected-revision 图摘要 --operation-id 新操作号`。源草稿保留，可以继续编辑；若冻结前草稿已变化，先重新检查最新的图。
 

@@ -318,6 +318,8 @@ func (c *Client) request(ctx context.Context, method, path, grant string, body i
 	return c.requestBody(ctx, method, path, grant, body, "application/json", -1, contentType, limit)
 }
 
+var errIncompleteHostResponse = errors.New("device Host response incomplete or too large")
+
 func (c *Client) requestBody(ctx context.Context, method, path, grant string, body io.Reader, inputType string, inputBytes int64, contentType string, limit int, operation ...string) ([]byte, error) {
 	r, err := c.openRequestBody(ctx, method, path, grant, body, inputType, inputBytes, contentType, limit, operation...)
 	if err != nil {
@@ -326,12 +328,16 @@ func (c *Client) requestBody(ctx context.Context, method, path, grant string, bo
 	defer r.Close()
 	raw, err := io.ReadAll(io.LimitReader(r, int64(limit)+1))
 	if err != nil || len(raw) > limit {
-		return nil, errors.New("device Host response incomplete or too large")
+		return nil, errIncompleteHostResponse
 	}
 	return raw, nil
 }
 
 func (c *Client) openRequestBody(ctx context.Context, method, path, grant string, body io.Reader, inputType string, inputBytes int64, contentType string, limit int, operation ...string) (io.ReadCloser, error) {
+	return c.openRequestBodySelected(ctx, method, path, grant, body, inputType, inputBytes, contentType, limit, "", operation...)
+}
+
+func (c *Client) openRequestBodySelected(ctx context.Context, method, path, grant string, body io.Reader, inputType string, inputBytes int64, contentType string, limit int, selection string, operation ...string) (io.ReadCloser, error) {
 	req, err := http.NewRequestWithContext(ctx, method, c.origin+basePath+path, body)
 	if err != nil {
 		return nil, errors.New("invalid device Host request")
@@ -344,7 +350,10 @@ func (c *Client) openRequestBody(ctx context.Context, method, path, grant string
 		}
 		req.Header.Set("X-Starry-Operation-ID", operation[0])
 	}
-	if method == "POST" {
+	if selection != "" {
+		req.Header.Set("X-Starry-File-Selection", selection)
+	}
+	if method == "POST" || method == http.MethodPut {
 		req.Header.Set("Content-Type", inputType)
 		if inputBytes >= 0 {
 			req.ContentLength = inputBytes
@@ -356,7 +365,7 @@ func (c *Client) openRequestBody(ctx context.Context, method, path, grant string
 	res, err := c.http.Do(req)
 	if err != nil {
 		code := "host_unavailable"
-		if method == http.MethodPost {
+		if method == http.MethodPost || method == http.MethodPut {
 			code = "outcome_unknown"
 		}
 		return nil, &transport.APIError{Status: 503, Code: code, Message: "Inspect the selected Host and preserve the original operation before retrying"}
