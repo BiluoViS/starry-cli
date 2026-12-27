@@ -99,7 +99,7 @@ func (f FileDescriptor) valid() bool {
 }
 func (b FileBinding) valid() bool {
 	switch b.Kind {
-	case "catalog-snapshot", "skill-member", "admin-preview", "captcha", "attachment", "media":
+	case "admin-preview", "captcha", "attachment", "media":
 	default:
 		return false
 	}
