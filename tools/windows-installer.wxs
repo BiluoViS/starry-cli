@@ -1,0 +1,26 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package Name="Starry CLI" Manufacturer="Starry" Version="$(var.ReleaseVersion)"
+           UpgradeCode="9c80b9d0-f98f-48bb-a8e9-beeb61cf456a" Scope="perUser" Codepage="65001">
+    <MajorUpgrade Schedule="afterInstallInitialize" AllowSameVersionUpgrades="yes"
+                  DowngradeErrorMessage="A newer version of Starry CLI is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="ProgramsDirectory" Name="Programs">
+        <Directory Id="StarryCliDirectory" Name="Starry CLI">
+          <Component Id="CommandPath" Guid="80e3f329-1212-4f97-b3a0-0ac46ae81cd0">
+            <RegistryValue Root="HKCU" Key="Software\Starry\CLI\Installer"
+                           Name="CommandPath" Type="integer" Value="1" KeyPath="yes" />
+            <Environment Id="UserPath" Name="Path" Value="[StarryCliDirectory]"
+                         Action="set" Part="last" System="no" Permanent="no" />
+            <RemoveFolder Id="RemoveStarryCliDirectory" On="uninstall" />
+            <RemoveFolder Id="RemoveProgramsDirectory" Directory="ProgramsDirectory" On="uninstall" />
+          </Component>
+        </Directory>
+      </Directory>
+    </StandardDirectory>
+    <Feature Id="StarryCLI" Title="Starry CLI" Level="1">
+      <ComponentRef Id="CommandPath" />
+      <ComponentGroupRef Id="PortablePayload" />
+    </Feature>
+  </Package>
+</Wix>

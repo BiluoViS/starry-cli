@@ -10,7 +10,7 @@ This repository also contains the `starry-mcp` server. Both executables share th
 
 ## Install
 
-Download the archive for macOS, Linux, or Windows from [GitHub Releases](https://github.com/BiluoViS/starry-cli/releases). Extract it and add the directory containing `starry-cli` to `PATH`. See the [installation guide](INSTALL.md) to verify your download.
+Download a package from [GitHub Releases](https://github.com/BiluoViS/starry-cli/releases). On Windows, use the MSI if available: it adds `starry-cli` to your user `PATH`. Reopen your terminal after installation. For a portable archive on any platform, extract it and add the directory to `PATH` yourself. See the [installation guide](INSTALL.md) for checksums and upgrades.
 
 ```sh
 starry-cli login

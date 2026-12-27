@@ -11,7 +11,7 @@
 
 ## 安装
 
-从 [GitHub Releases](https://github.com/BiluoViS/starry-cli/releases) 下载对应 macOS、Linux 或 Windows 的发行包。解压后，将包含 `starry-cli` 的目录加入 `PATH`。校验方法见[安装说明](INSTALL.md)。
+从 [GitHub Releases](https://github.com/BiluoViS/starry-cli/releases) 下载匹配的发行包。Windows 如有 MSI，优先用它安装：它会自动配置当前用户的 `PATH`，安装后重新打开终端即可使用。便携包仍需解压并手动配置 `PATH`。校验和升级方法见[安装说明](INSTALL.md)。
 
 ```sh
 starry-cli login

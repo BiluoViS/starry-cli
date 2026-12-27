@@ -18,7 +18,7 @@ PowerShell：`& $env:STARRY_CLI_BIN`）替代下文 `starry-cli` 前缀，配置
 
 ## 连接
 使用已安装并加入 PATH 的 `starry-cli`（Windows 为 `starry-cli.exe`）。
-未安装时使用与系统和架构匹配的官方发行包，解压后将可执行文件加入 PATH，并把包内 `starry-community` 整个文件夹安装到宿主的 skills 目录。发行包尚未公开时，告知用户需要获取该包；不要编造下载地址。
+未安装时使用与系统和架构匹配的官方发行包。Windows MSI 自动配置用户 PATH；便携包解压后手动把完整程序目录加入 PATH。将包内 `starry-community` 整个文件夹安装到宿主的 skills 目录。发行包尚未公开时，告知用户需要获取该包；不要编造下载地址。
 自行编译只需 `starry-cli` 仓库和 Go 1.26.12 或更新版本（正式发行构建固定 1.26.12），在仓库内执行 `go build -o <用户可执行目录>/starry-cli ./cmd/starry-cli`；不需要 MCP 或 Starry 主应用源码。
 先运行 `starry-cli whoami` 核实当前授权。发行包默认 API `https://api.dustarry.com`、网页 `https://dustarry.com`、直传 `https://upload.dustarry.com`。尚未连接时运行 `starry-cli login`，让用户在浏览器登录、检查权限并批准；自有部署才覆盖环境变量，已有测试配置须显式更新地址。浏览器打开失败时给用户 CLI 输出的授权 URL；不要代替用户勾选或批准。登录最多等待 10 分钟。
 默认凭证位于用户配置目录的 `starry-cli/config.json`；自选位置用 `STARRY_CLI_CONFIG` 或 `--config`，Unix 要求父目录 0700、文件 0600 或更严格；Windows 要求私有 ACL，CLI 保存时创建仅当前用户与系统可读取的凭证文件。CLI 自动加锁轮换 `stro_` 刷新令牌并原子回写；不手改、复制或回显秘密。退出用 `starry-cli logout`，会撤销该凭证族。

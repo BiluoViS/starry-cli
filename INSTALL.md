@@ -1,20 +1,29 @@
 # Starry CLI 与 Skill 安装
 
-从 https://github.com/BiluoViS/starry-cli/releases 下载与你的系统和 CPU
-匹配的发行包：macOS 使用 darwin，Linux 使用 linux，
-Windows 使用 windows；Intel/AMD 64 位使用 amd64，Apple Silicon 与 ARM64
-机器使用 arm64。
+从 [GitHub Releases](https://github.com/BiluoViS/starry-cli/releases) 下载与你的系统和 CPU
+匹配的发行包：macOS 使用 darwin，Linux 使用 linux；Intel/AMD 64 位使用 amd64，
+Apple Silicon 与 ARM64 机器使用 arm64。
 
-macOS/Linux 执行 `tar -xzf <发行包>`；Windows 执行 `tar -xf <发行包>`。
-在解压后的目录中：
+## Windows 安装版
 
-1. 将解压后的完整目录放在本机用户的程序目录，并将该目录加入 PATH。
-   CLI（Windows 为 `starry-cli.exe`）、可选 `starry-format-host`、`file-capabilities.json`
-   和许可证保持在一起。
-2. 按需要把 `starry-community`、`starry-character`、`starry-worldbook`、`starry-assets`
-   整个文件夹复制到助手客户端的 skills 目录，保留各自的 references；
-   四者可独立安装并共用 CLI 和凭证。独立 Skills ZIP 提供相同目录内容。
-3. 运行 `starry-cli --version` 核对包内 release-manifest.json，再运行 `--help` 确认 CLI 可用。
+若该 Release 提供 Windows MSI，下载匹配架构的 `starry-cli-windows-<架构>-<版本>.msi`，
+用 PowerShell `Get-FileHash <安装包路径> -Algorithm SHA256` 对照 `SHA256SUMS-MSI`，
+然后双击安装。安装只针对当前用户，将完整 CLI 组件放在
+`%LocalAppData%\Programs\Starry CLI`，并将该目录加入用户 PATH，不需要管理员权限。
+完全退出旧终端再重新打开，运行 `starry-cli --version` 和 `starry-cli --help`。
+如果原先手动配置过便携版，使用 `Get-Command starry-cli -All` 检查解析顺序；
+安装器不会修改或删除旧便携目录及其 PATH 项。
+
+## 便携版与 Skills
+
+macOS/Linux 执行 `tar -xzf <发行包>`；使用 Windows 便携包时执行 `tar -xf <发行包>`。
+将解压后的完整目录放到所选位置，按需手动配置 PATH；不要只移动可执行文件。
+CLI、可选格式宿主、能力清单和许可证应保持相邻。运行 `starry-cli --version`
+核对包内的 `release-manifest.json`，再运行 `starry-cli --help`。
+
+按需要把 `starry-community`、`starry-character`、`starry-worldbook`、`starry-assets`
+整个文件夹复制到助手客户端的 skills 目录，保留各自的 references。Windows MSI
+安装目录及便携包均包含这些目录；独立 Skills ZIP 也提供相同内容。安装 CLI 不会替你注册 Skills。
 
 助手插件可通过 `STARRY_CLI_BIN` 提供经过平台、架构和内容摘要验证的
 可执行文件绝对路径。此时将下文
@@ -28,10 +37,13 @@ macOS/Linux 执行 `tar -xzf <发行包>`；Windows 执行 `tar -xf <发行包>`
 
 ## 升级与卸载
 
-升级前停止正在执行的 CLI 和 watch，下载新 Release 并校验 SHA256SUMS。
-把新包完整解压到另一个目录，运行新目录中的 CLI `--version` 和 `--help`，
-再将 PATH 或助手的 `STARRY_CLI_BIN` 指向新目录。保留旧目录可切回旧版本；
-不要混用两个 Release 的 CLI、格式宿主和能力文件。
+升级前停止正在执行的 CLI 和 watch。Windows MSI 用户校验并运行同架构的新版 MSI，
+安装路径保持不变；卸载时在 Windows「设置 → 应用 → 已安装的应用」移除 Starry CLI，
+Windows Installer 同时移除安装目录的 PATH 项。
+
+便携版用户校验 `SHA256SUMS`，再把新包完整解压到另一个目录，运行新目录中的 CLI
+`--version` 和 `--help`，然后将 PATH 或助手的 `STARRY_CLI_BIN` 指向新目录。
+保留旧目录可切回旧版本；不要混用两个 Release 的 CLI、格式宿主和能力文件。
 
 用户配置目录与程序目录独立。升级和删除程序目录都不删除 `config.json`、
 登录凭证、watch 状态、导入进度或用户资源；不要把这些数据存进发行包目录。
@@ -107,3 +119,16 @@ Skill 不会后台运行，也不能启动已经关闭的应用。
 
 如需校验下载内容，在发行包所在目录对发布者提供的 `SHA256SUMS` 执行
 `shasum -a 256 -c SHA256SUMS`；只校验你已下载的文件时可取对应的一行。
+
+## 构建 Windows 安装版
+
+在 Windows 安装 Python 3.11+ 和 WiX Toolset 5（验证版本 5.0.2）。将
+`tools/package-release.sh` 已验证的完整输出复制到 Windows，然后运行：
+
+```powershell
+python tools/package-windows-installers.py C:\release\portable C:\release\msi
+```
+
+输出目录须已存在且为空。脚本核对两个 Windows 便携包的摘要与版本，生成 x64、ARM64
+MSI 和 `SHA256SUMS-MSI`，不会安装 CLI 或修改 PATH。发布时将 MSI 及其校验清单附到
+同一 Release。便携包和既有 `SHA256SUMS` 不变；WinGet 分发是单独的后续步骤。
