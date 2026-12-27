@@ -159,6 +159,12 @@ func (b *Client) Do(ctx context.Context, method, path, token, requestKey string,
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("Accept", "application/json")
+	if method == http.MethodGet {
+		switch parsed.Path {
+		case "/api/v1/reading/assets", "/api/v1/community/posts", "/api/v1/community/search":
+			req.Header.Set("X-Starry-Read-Protocol", "1")
+		}
+	}
 	if requestKey != "" {
 		req.Header.Set("Idempotency-Key", requestKey)
 	}

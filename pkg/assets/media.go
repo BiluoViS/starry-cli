@@ -50,7 +50,7 @@ func media(ctx context.Context, client *transport.Client, token, name string, ra
 	}
 	switch name {
 	case "assets_get_upload":
-		return transport.ReadingResult(client.Request(ctx, "GET", "/api/v1/authoring/cas/assets?"+url.Values{
+		return transport.ReadingObjectResult(client.Request(ctx, "GET", "/api/v1/authoring/cas/assets?"+url.Values{
 			"requestKey": {in.RequestKey}, "sha256": {in.SHA256}}.Encode(), token, nil))
 	case "assets_prepare_upload":
 		if in.Ticket != "" || in.Receipt != "" {

@@ -62,22 +62,55 @@ func ValidText(value string, maximum int) bool {
 	return utf8.ValidString(value) && utf8.RuneCountInString(value) <= maximum
 }
 
+// ReadingObjectResult preserves the original object for responses that do not
+// use standard reading pagination, including ranked search.
+func ReadingObjectResult(raw json.RawMessage, err error) (map[string]any, error) {
+	if err != nil {
+		return nil, err
+	}
+	if !validReadingObject(raw) {
+		return nil, NewAPIError(503, "upstream_unavailable")
+	}
+	return map[string]any{"data": raw}, nil
+}
+
+func validReadingObject(raw json.RawMessage) bool {
+	return len(raw) <= 1<<20 && bytes.HasPrefix(bytes.TrimSpace(raw), []byte("{")) && json.Valid(raw)
+}
+
+// ReadingPageCursor validates standard reading pagination. An empty cursor
+// means the server explicitly confirmed completion, never an absent page.
+func ReadingPageCursor(raw json.RawMessage) (string, error) {
+	if !validReadingObject(raw) {
+		return "", NewAPIError(503, "upstream_unavailable")
+	}
+	var value struct {
+		Page *struct {
+			HasMore    *bool   `json:"hasMore"`
+			NextCursor *string `json:"nextCursor"`
+			EndReason  string  `json:"endReason"`
+		} `json:"page"`
+	}
+	if json.Unmarshal(raw, &value) != nil || value.Page == nil || value.Page.HasMore == nil || value.Page.NextCursor == nil {
+		return "", NewAPIError(503, "invalid_page")
+	}
+	page := value.Page
+	if *page.HasMore {
+		if *page.NextCursor != "" && page.EndReason == "limit" {
+			return *page.NextCursor, nil
+		}
+	} else if *page.NextCursor == "" && page.EndReason == "complete" {
+		return "", nil
+	}
+	return "", NewAPIError(503, "invalid_page")
+}
+
 func ReadingResult(raw json.RawMessage, err error) (map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
-	var value struct {
-		Page *struct {
-			HasMore    bool   `json:"hasMore"`
-			NextCursor string `json:"nextCursor"`
-			EndReason  string `json:"endReason"`
-		} `json:"page"`
-	}
-	if len(raw) > 1<<20 || json.Unmarshal(raw, &value) != nil {
-		return nil, NewAPIError(503, "upstream_unavailable")
-	}
-	if value.Page != nil && (value.Page.HasMore != (value.Page.NextCursor != "") || (value.Page.EndReason != "limit" && value.Page.EndReason != "complete")) {
-		return nil, NewAPIError(503, "invalid_page")
+	if _, err := ReadingPageCursor(raw); err != nil {
+		return nil, err
 	}
 	return map[string]any{"data": raw}, nil
 }
