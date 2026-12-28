@@ -116,9 +116,7 @@ func TestSkillAndCollectionToolsRequireSeparateGrants(t *testing.T) {
 	}
 	members := make([]any, 250)
 	for i := range members {
-		var ref any
-		json.Unmarshal([]byte(`{"file":{"resourceId":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","revision":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","bytes":3,"mediaType":"text/markdown"},"visibility":"private","binding":{"kind":"attachment","targetId":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","revision":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}}`), &ref)
-		members[i] = map[string]any{"path": fmt.Sprintf("references/%d.md", i), "media_type": "text/markdown", "reference": ref}
+		members[i] = map[string]any{"path": fmt.Sprintf("references/%d.md", i), "media_type": "text/markdown", "content_text": strings.Repeat("文", 160)}
 	}
 	result, err := session.CallTool(context.Background(), &mcp.CallToolParams{Name: "catalog_update_skill", Arguments: map[string]any{"requestKey": "large-skill", "fields": map[string]any{"files": members}}})
 	if err != nil || result.IsError || writes != 1 {
