@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/allenvissong-source/starry-cli/pkg/assets"
 	"github.com/allenvissong-source/starry-cli/pkg/transport"
@@ -103,20 +104,49 @@ func Operation(ctx context.Context, client *transport.Client, token string, data
 	return transport.ReadingObjectResult(client.Request(ctx, "GET", path, token, nil))
 }
 
+func skillTextType(mediaType string) bool {
+	m := strings.ToLower(strings.TrimSpace(strings.SplitN(mediaType, ";", 2)[0]))
+	if m == "" {
+		return false
+	}
+	if strings.HasPrefix(m, "text/") {
+		return true
+	}
+	switch m {
+	case "application/json",
+		"application/x-yaml",
+		"application/yaml",
+		"application/toml",
+		"application/xml",
+		"application/javascript",
+		"application/x-javascript",
+		"application/typescript",
+		"application/x-python-code",
+		"application/x-sh",
+		"application/sql":
+		return true
+	default:
+		return false
+	}
+}
+
 func validateSkillFileValues(value any) error {
 	switch v := value.(type) {
 	case map[string]any:
+		if _, present := v["skill_snapshot"]; present {
+			return errors.New("use a draft version or a fixed revision for a Skill binding")
+		}
 		for key, child := range v {
 			if key == "files" {
 				members, ok := child.([]any)
 				if !ok {
-					return errors.New("skill files must be reference inventory")
+					return errors.New("skill files must be a text member list")
 				}
 				paths := map[string]bool{}
 				for _, member := range members {
 					m, ok := member.(map[string]any)
 					if !ok || len(m) != 3 {
-						return errors.New("skill member must contain path, media_type and private Files reference")
+						return errors.New("skill member must contain path, media_type and UTF-8 content_text")
 					}
 					path, ok := m["path"].(string)
 					mime, _ := m["media_type"].(string)
@@ -129,10 +159,9 @@ func validateSkillFileValues(value any) error {
 						}
 					}
 					paths[path] = true
-					encoded, _ := json.Marshal(m["reference"])
-					ref, err := transport.DecodeFileReference(encoded)
-					if err != nil || ref.Visibility != "private" || ref.File.MediaType != mime {
-						return errors.New("skill member reference is not private or media type differs")
+					text, hasText := m["content_text"].(string)
+					if !hasText || !utf8.ValidString(text) || strings.IndexByte(text, 0) >= 0 || !skillTextType(mime) {
+						return errors.New("invalid UTF-8 Skill text or media type")
 					}
 				}
 				continue
