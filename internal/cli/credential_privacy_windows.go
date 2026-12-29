@@ -57,8 +57,10 @@ func credentialFilePrivate(file *os.File, _ os.FileInfo) bool {
 	return true
 }
 
-// Set a protected DACL at creation. Never change an existing file's ACL and
-// never write credentials into a file inheriting the parent directory grants.
+// Set a protected DACL on a newly created temp file before any credentials are
+// written. Windows CreateFile can still merge inheritable parent ACEs and clear
+// SE_DACL_PROTECTED from SECURITY_ATTRIBUTES, so we re-apply the protected DACL
+// directly to the exclusive handle via SetSecurityInfo.
 func createCredentialTemp(dir string) (*os.File, error) {
 	user, err := windows.GetCurrentProcessToken().GetTokenUser()
 	if err != nil {
@@ -69,6 +71,10 @@ func createCredentialTemp(dir string) (*os.File, error) {
 	if err != nil {
 		return nil, err
 	}
+	dacl, _, err := sd.DACL()
+	if err != nil || dacl == nil {
+		return nil, errCredentialPrivacy
+	}
 	path := filepath.Join(dir, ".starry-credentials-"+rand.Text())
 	name, err := windows.UTF16PtrFromString(path)
 	if err != nil {
@@ -76,12 +82,24 @@ func createCredentialTemp(dir string) (*os.File, error) {
 	}
 	sa := windows.SecurityAttributes{SecurityDescriptor: sd}
 	sa.Length = uint32(unsafe.Sizeof(sa))
-	h, err := windows.CreateFile(name, windows.GENERIC_READ|windows.GENERIC_WRITE, 0,
+	h, err := windows.CreateFile(name, windows.GENERIC_READ|windows.GENERIC_WRITE|windows.WRITE_DAC, 0,
 		&sa, windows.CREATE_NEW, windows.FILE_ATTRIBUTE_NORMAL, 0)
 	if err != nil {
 		return nil, err
 	}
 	file := os.NewFile(uintptr(h), path)
+	if err := windows.SetSecurityInfo(
+		windows.Handle(file.Fd()),
+		windows.SE_FILE_OBJECT,
+		windows.DACL_SECURITY_INFORMATION|windows.PROTECTED_DACL_SECURITY_INFORMATION,
+		nil, nil, dacl, nil,
+	); err != nil {
+		runtime.KeepAlive(file)
+		file.Close()
+		os.Remove(path)
+		return nil, err
+	}
+	runtime.KeepAlive(file)
 	if !credentialFilePrivate(file, nil) {
 		file.Close()
 		os.Remove(path)
