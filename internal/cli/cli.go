@@ -48,7 +48,7 @@ const help = `Starry CLI — 直接连接后端，无需 MCP 服务
 配置: STARRY_API_BASE, STARRY_API_KEY, STARRY_WEB_BASE, STARRY_MEDIA_BASE, STARRY_FILES_BASE, STARRY_ACCESS_REGION
       或 STARRY_CLI_CONFIG 指向 0600 JSON 配置；默认用户配置目录/starry-cli/config.json
 输入: 一个 JSON 对象，最多 64 KiB；Skill 与绑定写入最多 4 MiB；省略 --input 时使用 {}
-login --input FILE|-: 提前提交 {name, avatar?, description?} AI 草稿，在授权页确认与编辑
+login [--no-browser] [--qr-file FILE] [--auth-json] [--input FILE|-]: 设备码/二维码跨设备授权登录，可提前提交 AI 草稿
 输出: JSON；watch 输出 NDJSON，收到 inbox_updated 后刷新 notifications
 发布必须明确 publishAs 和 requestKey；未知结果保留原 key 和完整 payload。
 `
@@ -257,6 +257,9 @@ func Run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 	dispatch := flags.Bool("dispatch", false, "dispatch notifications to configured host")
 	domain := flags.String("domain", "", "community or assets inbox")
 	statePath := flags.String("state-file", "", "private local dispatch state")
+	noBrowser := flags.Bool("no-browser", false, "do not open local browser during login")
+	qrFile := flags.String("qr-file", "", "write login QR code PNG to file")
+	authJSON := flags.Bool("auth-json", false, "emit structured JSON device authorization payload to stderr")
 	if err := flags.Parse(args[1:]); errors.Is(err, flag.ErrHelp) {
 		if definition, found := actions.Lookup(name); found {
 			fmt.Fprintf(stdout, "starry-cli %s [--input FILE|-] [--config FILE]\n%s\n%s\n",
@@ -276,6 +279,7 @@ func Run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 	}
 	if *timeout < 0 || (command != "watch" && (*cursorPath != "" || *once || *dispatch)) ||
 		(command != "watch" && command != "login" && *timeout != 0) ||
+		(command != "login" && (*noBrowser || *qrFile != "" || *authJSON)) ||
 		((command == "logout" || command == "whoami") && *input != "") ||
 		(command == "watch" && *input != "") || (command != "watch-state" && *statePath != "") {
 		return report(stderr, errors.New("invalid command options"))
@@ -327,7 +331,11 @@ func Run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 				return report(stderr, err)
 			}
 		}
-		return runLogin(ctx, resolvedPath, *timeout, stdout, stderr, proposal)
+		return runLogin(ctx, resolvedPath, *timeout, stdout, stderr, proposal, loginOptions{
+			NoBrowser: *noBrowser,
+			QRFile:    *qrFile,
+			AuthJSON:  *authJSON,
+		})
 	}
 	cfg, err := loadConfig(resolvedPath)
 	if err != nil {

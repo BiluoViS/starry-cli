@@ -16,6 +16,7 @@ import (
 )
 
 const CLIClientID = "starry-cli"
+const DeviceGrantType = "urn:ietf:params:oauth:grant-type:device_code"
 
 var AgentScopes = []string{
 	"identity.read", "community.read", "ai_identity.self",
@@ -51,13 +52,24 @@ func HasResourceScope(scopes []string, suffix string) bool {
 }
 
 type OAuthMetadata struct {
-	Issuer                string   `json:"issuer"`
-	AuthorizationEndpoint string   `json:"authorization_endpoint"`
-	TokenEndpoint         string   `json:"token_endpoint"`
-	RevocationEndpoint    string   `json:"revocation_endpoint"`
-	ChallengeMethods      []string `json:"code_challenge_methods_supported"`
-	AuthorizationIssuer   bool     `json:"authorization_response_iss_parameter_supported"`
-	Resource              string   `json:"-"`
+	Issuer                      string   `json:"issuer"`
+	AuthorizationEndpoint       string   `json:"authorization_endpoint"`
+	DeviceAuthorizationEndpoint string   `json:"device_authorization_endpoint"`
+	TokenEndpoint               string   `json:"token_endpoint"`
+	RevocationEndpoint          string   `json:"revocation_endpoint"`
+	GrantTypes                  []string `json:"grant_types_supported"`
+	ChallengeMethods            []string `json:"code_challenge_methods_supported"`
+	AuthorizationIssuer         bool     `json:"authorization_response_iss_parameter_supported"`
+	Resource                    string   `json:"-"`
+}
+
+type DeviceAuthorization struct {
+	DeviceCode              string `json:"device_code"`
+	UserCode                string `json:"user_code"`
+	VerificationURI         string `json:"verification_uri"`
+	VerificationURIComplete string `json:"verification_uri_complete"`
+	ExpiresIn               int    `json:"expires_in"`
+	Interval                int    `json:"interval"`
 }
 
 type OAuthTokens struct {
@@ -111,7 +123,10 @@ func (b *Client) oauthRequest(ctx context.Context, method, path string, form url
 		}
 		json.Unmarshal(data, &body)
 		// Do not surface an upstream description, response body or credential.
-		if slices.Contains([]string{"invalid_grant", "invalid_request", "invalid_client", "access_denied", "unsupported_grant_type"}, body.Error) {
+		if slices.Contains([]string{
+			"invalid_grant", "invalid_request", "invalid_client", "access_denied", "unsupported_grant_type",
+			"authorization_pending", "slow_down", "expired_token",
+		}, body.Error) {
 			return nil, newAPIError(resp.StatusCode, "oauth."+body.Error)
 		}
 		return nil, newAPIError(resp.StatusCode, "upstream_unavailable")
@@ -127,6 +142,7 @@ func (b *Client) DiscoverOAuth(ctx context.Context) (OAuthMetadata, error) {
 	var metadata OAuthMetadata
 	if json.Unmarshal(data, &metadata) != nil || metadata.Issuer != b.base ||
 		metadata.AuthorizationEndpoint != b.base+"/oauth/authorize" || metadata.TokenEndpoint != b.base+"/oauth/token" ||
+		metadata.DeviceAuthorizationEndpoint != b.base+"/oauth/device_authorization" ||
 		metadata.RevocationEndpoint != b.base+"/oauth/revoke" || !slices.Contains(metadata.ChallengeMethods, "S256") || !metadata.AuthorizationIssuer {
 		return OAuthMetadata{}, errors.New("invalid OAuth server metadata")
 	}
@@ -149,6 +165,53 @@ func ValidResourceURL(raw string) bool {
 	u, err := url.Parse(raw)
 	return err == nil && u.Host != "" && u.User == nil && u.RawQuery == "" && u.Fragment == "" &&
 		(u.Scheme == "https" || u.Scheme == "http" && slices.Contains([]string{"localhost", "127.0.0.1", "::1"}, u.Hostname()))
+}
+
+func validVerificationURL(raw string) bool {
+	u, err := url.Parse(raw)
+	return err == nil && u.Host != "" && u.User == nil && u.Fragment == "" &&
+		(u.Scheme == "https" || u.Scheme == "http" && slices.Contains([]string{"localhost", "127.0.0.1", "::1"}, u.Hostname()))
+}
+
+func (b *Client) StartDeviceAuthorization(ctx context.Context, scopes []string, resource string, proposal *AIIdentityProposal) (DeviceAuthorization, error) {
+	form := url.Values{
+		"client_id": {CLIClientID},
+		"scope":     {strings.Join(scopes, " ")},
+		"resource":  {resource},
+	}
+	if proposal != nil {
+		value, err := proposal.AuthorizationValue()
+		if err != nil {
+			return DeviceAuthorization{}, err
+		}
+		form.Set("ai_identity", value)
+	}
+	data, err := b.oauthRequest(ctx, "POST", "/oauth/device_authorization", form)
+	if err != nil {
+		return DeviceAuthorization{}, err
+	}
+	var out DeviceAuthorization
+	if json.Unmarshal(data, &out) != nil ||
+		out.DeviceCode == "" || len(out.DeviceCode) > 1024 || strings.ContainsAny(out.DeviceCode, " \t\r\n") ||
+		out.UserCode == "" || len(out.UserCode) > 64 || strings.ContainsAny(out.UserCode, "\r\n") ||
+		!ValidResourceURL(out.VerificationURI) ||
+		!validVerificationURL(out.VerificationURIComplete) ||
+		out.ExpiresIn <= 0 || out.ExpiresIn > 3600 {
+		return DeviceAuthorization{}, newAPIError(503, "upstream_unavailable")
+	}
+	if out.Interval <= 0 {
+		out.Interval = 5
+	}
+	return out, nil
+}
+
+func (b *Client) PollDeviceToken(ctx context.Context, deviceCode, resource string) (OAuthTokens, error) {
+	return b.tokenRequest(ctx, url.Values{
+		"grant_type":  {DeviceGrantType},
+		"client_id":   {CLIClientID},
+		"device_code": {deviceCode},
+		"resource":    {resource},
+	})
 }
 
 func validSecret(raw, prefix string) bool {

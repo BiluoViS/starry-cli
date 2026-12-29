@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -40,52 +39,37 @@ func TestLiveBackendOAuthOnboarding(t *testing.T) {
 	path := filepath.Join(dir, "config.json")
 	var output, diagnostics bytes.Buffer
 	browser := func(ctx context.Context, target string) error {
-		httpClient := &http.Client{Timeout: 5 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-		req, _ := http.NewRequestWithContext(ctx, "GET", target, nil)
-		resp, err := httpClient.Do(req)
-		if err != nil {
-			return err
+		location, err := url.Parse(target)
+		if err != nil || location.Path != "/connect/device" || location.Query().Get("user_code") == "" {
+			return errors.New("device authorization did not reach /connect/device")
 		}
-		resp.Body.Close()
-		location, err := url.Parse(resp.Header.Get("Location"))
-		if err != nil || resp.StatusCode != 302 || location.Path != "/connect/authorize" {
-			return errors.New("authorization did not reach consent")
-		}
-		consentPath := "/api/v1/integration-authorization-requests/" + location.Query().Get("request")
-		if _, err := client.Request(ctx, "GET", consentPath, "", nil); err == nil {
+		lookupPath := "/api/v1/integration-authorization-requests/by-user-code/" + url.PathEscape(location.Query().Get("user_code"))
+		if _, err := client.Request(ctx, "GET", lookupPath, "", nil); err == nil {
 			return errors.New("consent accepted an anonymous caller")
 		}
-		view, err := client.Request(ctx, "GET", consentPath, owner, nil)
+		view, err := client.Request(ctx, "GET", lookupPath, owner, nil)
 		var requested struct {
+			ID         string                        `json:"id"`
 			ClientID   string                        `json:"clientId"`
 			Scopes     []string                      `json:"scopes"`
 			ProposedAI *community.AIIdentityProposal `json:"proposedAiIdentity"`
 		}
-		if err != nil || json.Unmarshal(view, &requested) != nil || requested.ClientID != community.CLIClientID ||
+		if err != nil || json.Unmarshal(view, &requested) != nil || requested.ID == "" || requested.ClientID != community.CLIClientID ||
 			requested.ProposedAI == nil || requested.ProposedAI.Name != "OAuth CLI AI" {
 			return errors.New("cannot inspect consent")
 		}
-		data, err := client.Request(ctx, "POST", consentPath+"/approve", owner,
+		data, err := client.Request(ctx, "POST", "/api/v1/integration-authorization-requests/"+requested.ID+"/approve", owner,
 			map[string]any{"consent": true, "scopes": requested.Scopes, "allowedAiIdentityIds": []string{}, "expiresInDays": 1, "proposedAiIdentity": requested.ProposedAI})
 		var approved struct {
 			RedirectURI string `json:"redirectUri"`
 		}
-		if err != nil || json.Unmarshal(data, &approved) != nil || approved.RedirectURI == "" {
+		if err != nil || json.Unmarshal(data, &approved) != nil || approved.RedirectURI != "" {
 			return errors.New("cannot approve consent")
-		}
-		req, _ = http.NewRequestWithContext(ctx, "GET", approved.RedirectURI, nil)
-		resp, err = httpClient.Do(req)
-		if err != nil {
-			return err
-		}
-		resp.Body.Close()
-		if resp.StatusCode != 200 {
-			return errors.New("loopback rejected consent callback")
 		}
 		return nil
 	}
 	if exit := runLoginWithBrowser(ctx, path, 30*time.Second, &output, &diagnostics, browser,
-		&community.AIIdentityProposal{Name: "OAuth CLI AI", Description: "original"}); exit != 0 {
+		&community.AIIdentityProposal{Name: "OAuth CLI AI", Description: "original"}, loginOptions{}); exit != 0 {
 		t.Fatalf("login failed: %s", diagnostics.String())
 	}
 	initial, err := readConfig(path)

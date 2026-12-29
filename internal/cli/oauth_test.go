@@ -3,14 +3,12 @@ package cli
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -39,96 +37,171 @@ func privateConfig(t *testing.T, cfg config) string {
 	return path
 }
 
-func TestLoopbackLoginPKCEFallbackAndTimeout(t *testing.T) {
-	var issuer, challenge string
+func TestDeviceLoginPendingSlowDownQRAndNoLeak(t *testing.T) {
+	var issuer string
 	resource := "https://mcp.example.com/mcp"
+	polls := 0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/.well-known/oauth-authorization-server":
 			json.NewEncoder(w).Encode(map[string]any{
-				"issuer": issuer, "authorization_endpoint": issuer + "/oauth/authorize", "token_endpoint": issuer + "/oauth/token",
-				"revocation_endpoint": issuer + "/oauth/revoke", "code_challenge_methods_supported": []string{"S256"},
+				"issuer": issuer, "authorization_endpoint": issuer + "/oauth/authorize",
+				"device_authorization_endpoint": issuer + "/oauth/device_authorization",
+				"token_endpoint": issuer + "/oauth/token", "revocation_endpoint": issuer + "/oauth/revoke",
+				"code_challenge_methods_supported": []string{"S256"},
 				"authorization_response_iss_parameter_supported": true,
 			})
 		case "/.well-known/oauth-protected-resource":
 			json.NewEncoder(w).Encode(map[string]any{"resource": resource, "authorization_servers": []string{issuer}})
+		case "/oauth/device_authorization":
+			r.ParseForm()
+			if r.Form.Get("client_id") != community.CLIClientID || r.Form.Get("resource") != resource ||
+				r.Form.Get("scope") != strings.Join(community.AgentScopes, " ") {
+				t.Error("device_authorization form mismatch")
+			}
+			var proposal community.AIIdentityProposal
+			if json.Unmarshal([]byte(r.Form.Get("ai_identity")), &proposal) != nil || proposal.Name != "Proposed AI" {
+				t.Error("missing proposed AI profile")
+			}
+			json.NewEncoder(w).Encode(map[string]any{
+				"device_code":               "secret-device-code-xyz",
+				"user_code":                 "BCDF-GHJK",
+				"verification_uri":          "https://web.example/connect/device",
+				"verification_uri_complete": "https://web.example/connect/device?user_code=BCDF-GHJK",
+				"expires_in":                600,
+				"interval":                  2,
+			})
 		case "/oauth/token":
 			r.ParseForm()
-			hash := sha256.Sum256([]byte(r.Form.Get("code_verifier")))
-			if base64.RawURLEncoding.EncodeToString(hash[:]) != challenge || r.Form.Get("code") != "one-time-code" ||
-				r.Form.Get("client_id") != community.CLIClientID || r.Form.Get("resource") != resource ||
-				!strings.HasPrefix(r.Form.Get("redirect_uri"), "http://127.0.0.1:") {
-				t.Error("PKCE code exchange binding mismatch")
+			if r.Form.Get("grant_type") != community.DeviceGrantType || r.Form.Get("device_code") != "secret-device-code-xyz" ||
+				r.Form.Get("client_id") != community.CLIClientID || r.Form.Get("resource") != resource {
+				t.Error("device token exchange mismatch")
 			}
-			json.NewEncoder(w).Encode(community.OAuthTokens{TokenType: "Bearer", AccessToken: "access-secret", RefreshToken: "stro_new-secret", ExpiresIn: 600})
+			polls++
+			switch polls {
+			case 1:
+				w.WriteHeader(400)
+				w.Write([]byte(`{"error":"authorization_pending"}`))
+			case 2:
+				w.WriteHeader(400)
+				w.Write([]byte(`{"error":"slow_down"}`))
+			default:
+				json.NewEncoder(w).Encode(community.OAuthTokens{TokenType: "Bearer", AccessToken: "access-secret", RefreshToken: "stro_new-secret", ExpiresIn: 600})
+			}
 		default:
-			t.Error("unexpected request")
+			t.Error("unexpected request", r.URL.Path)
 		}
 	}))
 	defer server.Close()
 	issuer = server.URL
 	client, _ := community.NewClient(community.Config{BackendURL: issuer})
+	qrPath := filepath.Join(t.TempDir(), "login-qr.png")
+	var intervals []time.Duration
+	instantTick := func(d time.Duration) <-chan time.Time {
+		intervals = append(intervals, d)
+		ch := make(chan time.Time, 1)
+		ch <- time.Now()
+		return ch
+	}
 	var output bytes.Buffer
+	var openedURL string
 	metadata, tokens, err := login(context.Background(), client, func(_ context.Context, target string) error {
-		u, _ := url.Parse(target)
-		q := u.Query()
-		challenge = q.Get("code_challenge")
-		if q.Get("state") == "" || q.Get("code_challenge_method") != "S256" || q.Get("scope") != strings.Join(community.AgentScopes, " ") {
-			t.Error("missing authorization binding")
-		}
-		var proposal community.AIIdentityProposal
-		if json.Unmarshal([]byte(q.Get("ai_identity")), &proposal) != nil || proposal.Name != "Proposed AI" || proposal.Description != "Reviewed before consent" {
-			t.Error("missing proposed AI profile")
-		}
-		callback := q.Get("redirect_uri")
-		// A forged callback must not consume the valid pending authorization.
-		for _, values := range []url.Values{
-			{"state": {"forged"}, "iss": {issuer}, "code": {"forged"}},
-			{"state": {q.Get("state")}, "iss": {"https://wrong.example"}, "code": {"forged"}},
-			{"state": {q.Get("state"), q.Get("state")}, "iss": {issuer}, "code": {"forged"}},
-			{"state": {q.Get("state")}, "iss": {issuer}, "code": {"one-time-code"}},
-		} {
-			resp, err := http.Get(callback + "?" + values.Encode())
-			if err != nil {
-				t.Error(err)
-				continue
-			}
-			resp.Body.Close()
-			want := 400
-			if values.Get("code") == "one-time-code" {
-				want = 200
-			}
-			if resp.StatusCode != want {
-				t.Error(resp.StatusCode, want)
-			}
-		}
+		openedURL = target
 		return errors.New("no desktop browser")
-	}, &output, &community.AIIdentityProposal{Name: "Proposed AI", Description: "Reviewed before consent"})
-	if err != nil || metadata.Resource != resource || tokens.RefreshToken != "stro_new-secret" ||
-		!strings.Contains(output.String(), issuer+"/oauth/authorize?") || strings.Contains(output.String(), "access-secret") {
+	}, &output, &community.AIIdentityProposal{Name: "Proposed AI", Description: "Reviewed before consent"}, loginOptions{
+		QRFile:   qrPath,
+		PollTick: instantTick,
+	})
+	if err != nil || metadata.Resource != resource || tokens.RefreshToken != "stro_new-secret" {
 		t.Fatal(metadata, err, output.String())
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
-	defer cancel()
-	_, _, err = login(ctx, client, func(context.Context, string) error { return nil }, &output, nil)
-	if err == nil || !strings.Contains(err.Error(), "timed out") {
-		t.Fatal("login did not stop on timeout", err)
+	if openedURL != "https://web.example/connect/device?user_code=BCDF-GHJK" {
+		t.Fatalf("unexpected browser target: %q", openedURL)
+	}
+	if len(intervals) != 3 || intervals[0] != 2*time.Second || intervals[1] != 2*time.Second || intervals[2] != 7*time.Second {
+		t.Fatalf("expected slow_down backoff [2s, 2s, 7s], got %v", intervals)
+	}
+	outStr := output.String()
+	if !strings.Contains(outStr, "BCDF-GHJK") || !strings.Contains(outStr, "https://web.example/connect/device?user_code=BCDF-GHJK") || !strings.Contains(outStr, "█") {
+		t.Fatalf("missing QR or verification URI in stderr: %s", outStr)
+	}
+	if strings.Contains(outStr, "secret-device-code-xyz") || strings.Contains(outStr, "access-secret") {
+		t.Fatalf("stderr leaked secret: %s", outStr)
+	}
+	pngBytes, err := os.ReadFile(qrPath)
+	if err != nil || len(pngBytes) < 8 || string(pngBytes[:8]) != "\x89PNG\r\n\x1a\n" {
+		t.Fatalf("invalid QR PNG file: err=%v len=%d", err, len(pngBytes))
 	}
 }
 
-func TestCallbackDenialIsSingleUse(t *testing.T) {
-	results := make(chan loginResult, 1)
-	handler := callbackHandler("state", "https://issuer.example", "127.0.0.1:1234", results)
-	target := "http://127.0.0.1:1234/callback?state=state&iss=https%3A%2F%2Fissuer.example&error=access_denied"
-	for _, status := range []int{200, 409} {
-		response := httptest.NewRecorder()
-		handler.ServeHTTP(response, httptest.NewRequest("GET", target, nil))
-		if response.Code != status {
-			t.Fatal(response.Code)
+func TestDeviceLoginAuthJSONNoBrowserDeniedAndTimeout(t *testing.T) {
+	var issuer string
+	resource := "https://mcp.example.com/mcp"
+	tokenErr := "access_denied"
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/.well-known/oauth-authorization-server":
+			json.NewEncoder(w).Encode(map[string]any{
+				"issuer": issuer, "authorization_endpoint": issuer + "/oauth/authorize",
+				"device_authorization_endpoint": issuer + "/oauth/device_authorization",
+				"token_endpoint": issuer + "/oauth/token", "revocation_endpoint": issuer + "/oauth/revoke",
+				"code_challenge_methods_supported": []string{"S256"},
+				"authorization_response_iss_parameter_supported": true,
+			})
+		case "/.well-known/oauth-protected-resource":
+			json.NewEncoder(w).Encode(map[string]any{"resource": resource, "authorization_servers": []string{issuer}})
+		case "/oauth/device_authorization":
+			json.NewEncoder(w).Encode(map[string]any{
+				"device_code":               "secret-device-code-abc",
+				"user_code":                 "WXYZ-2345",
+				"verification_uri":          "https://web.example/connect/device",
+				"verification_uri_complete": "https://web.example/connect/device?user_code=WXYZ-2345",
+				"expires_in":                600,
+				"interval":                  5,
+			})
+		case "/oauth/token":
+			w.WriteHeader(400)
+			w.Write([]byte(`{"error":"` + tokenErr + `"}`))
 		}
+	}))
+	defer server.Close()
+	issuer = server.URL
+	client, _ := community.NewClient(community.Config{BackendURL: issuer})
+	instantTick := func(time.Duration) <-chan time.Time {
+		ch := make(chan time.Time, 1)
+		ch <- time.Now()
+		return ch
 	}
-	if result := <-results; result.err == nil || result.code != "" {
-		t.Fatal("denial accepted as code")
+	browserCalled := false
+	var stderr bytes.Buffer
+	_, _, err := login(context.Background(), client, func(context.Context, string) error {
+		browserCalled = true
+		return nil
+	}, &stderr, nil, loginOptions{NoBrowser: true, AuthJSON: true, PollTick: instantTick})
+	if err == nil || !strings.Contains(err.Error(), "denied") || browserCalled {
+		t.Fatalf("expected denied without browser call: err=%v browserCalled=%v", err, browserCalled)
+	}
+	var event map[string]any
+	if json.Unmarshal(stderr.Bytes(), &event) != nil || event["event"] != "device_authorization" || event["user_code"] != "WXYZ-2345" {
+		t.Fatalf("unexpected auth-json payload: %s", stderr.String())
+	}
+	if _, leaked := event["device_code"]; leaked || strings.Contains(stderr.String(), "secret-device-code-abc") {
+		t.Fatalf("auth-json leaked device_code: %s", stderr.String())
+	}
+
+	tokenErr = "expired_token"
+	stderr.Reset()
+	_, _, err = login(context.Background(), client, nil, &stderr, nil, loginOptions{NoBrowser: true, PollTick: instantTick})
+	if err == nil || !strings.Contains(err.Error(), "expired") {
+		t.Fatalf("expected expired error, got %v", err)
+	}
+
+	tokenErr = "authorization_pending"
+	ctx, cancel := context.WithTimeout(context.Background(), 40*time.Millisecond)
+	defer cancel()
+	_, _, err = login(ctx, client, nil, &stderr, nil, loginOptions{NoBrowser: true})
+	if err == nil || !strings.Contains(err.Error(), "timed out") {
+		t.Fatalf("expected timeout error, got %v", err)
 	}
 }
 
