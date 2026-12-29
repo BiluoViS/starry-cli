@@ -24,11 +24,25 @@ func TestOAuthDiscoveryBindingAndRawForms(t *testing.T) {
 		case "/.well-known/oauth-authorization-server":
 			json.NewEncoder(w).Encode(map[string]any{
 				"issuer": server.URL, "authorization_endpoint": server.URL + "/oauth/authorize",
+				"device_authorization_endpoint": server.URL + "/oauth/device_authorization",
 				"token_endpoint": server.URL + "/oauth/token", "revocation_endpoint": server.URL + "/oauth/revoke",
 				"code_challenge_methods_supported": []string{"S256"}, "authorization_response_iss_parameter_supported": true,
 			})
 		case "/.well-known/oauth-protected-resource":
 			json.NewEncoder(w).Encode(map[string]any{"resource": resource, "authorization_servers": []string{server.URL}})
+		case "/oauth/device_authorization":
+			if r.Header.Get("Content-Type") != "application/x-www-form-urlencoded" || r.URL.RawQuery != "" {
+				t.Error("not a body-only OAuth form")
+			}
+			r.ParseForm()
+			json.NewEncoder(w).Encode(map[string]any{
+				"device_code":               "dev-secret-123",
+				"user_code":                 "BCDF-GHJK",
+				"verification_uri":          "https://web.example/connect/device",
+				"verification_uri_complete": "https://web.example/connect/device?user_code=BCDF-GHJK",
+				"expires_in":                600,
+				"interval":                  5,
+			})
 		case "/oauth/token", "/oauth/revoke":
 			if r.Header.Get("Content-Type") != "application/x-www-form-urlencoded" || r.URL.RawQuery != "" {
 				t.Error("not a body-only OAuth form")
@@ -69,6 +83,13 @@ func TestOAuthDiscoveryBindingAndRawForms(t *testing.T) {
 	}
 	if len(forms) != 3 {
 		t.Fatal("manual key sent to OAuth")
+	}
+	device, err := client.StartDeviceAuthorization(context.Background(), []string{"identity.read"}, resource, &AIIdentityProposal{Name: "Bot"})
+	if err != nil || device.DeviceCode != "dev-secret-123" || device.UserCode != "BCDF-GHJK" || device.Interval != 5 {
+		t.Fatal(device, err)
+	}
+	if _, err := client.PollDeviceToken(context.Background(), device.DeviceCode, resource); err != nil {
+		t.Fatal(err)
 	}
 }
 
