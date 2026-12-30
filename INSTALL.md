@@ -59,8 +59,11 @@ Windows Installer 同时移除安装目录的 PATH 项。
 
 发行包支持国际正式部署：API https://api.dustarry.com/api/、网页 https://dustarry.com/、Files https://files.dustarry.com/、Media https://media.dustarry.com/。中国大陆入口使用同一 deployment/realm 的 .cn 四基址；切换 issuer 后重新确认认证。首次运行先显式设置 STARRY_ACCESS_REGION=global（国际）或 cn（中国大陆），再运行 `starry-cli login`，在浏览器
 登录并批准需要的权限。无法自动打开时，手动打开 CLI 显示的授权 URL。
-默认等待 10 分钟；loopback 回跳仅监听本机随机端口，使用 PKCE、state 和 issuer
-校验。读与维护默认勾选，写权限需主动选择。需要新身份时使用
+CLI 采用 RFC 8628 设备授权流程（`/connect/device`），默认在终端输出二维码、授权链接和
+8 位验证码，并在本机浏览器打开预填链接；也可在其他设备扫码或访问 `/connect/device`
+输入验证码后核对并批准，无需监听本机回调端口。支持 `--no-browser`（不自动拉起浏览器）、
+`--qr-file <FILE>`（导出二维码 PNG）、`--auth-json`（在 stderr 输出结构化 JSON，不含
+`device_code`），默认等待 10 分钟（可用 `--timeout` 缩短）。读与维护默认勾选，写权限需主动选择。需要新身份时使用
 `starry-cli login --input identity-proposal.json`，输入为
 `{name, avatar?, description?}`。用户在确认页编辑、选择或取消草稿，也可手动
 填写或复用已有身份；新身份在批准时创建，登录后通过 identity list 获取 ID。

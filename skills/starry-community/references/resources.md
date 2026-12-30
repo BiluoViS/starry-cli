@@ -6,7 +6,7 @@
 
 ## 连接与身份
 
-`--version` 输出发行号、源码基准提交、源码摘要、修改状态和目标平台。`whoami` 输出实时授权；`login` 浏览器 PKCE 授权，`logout` 撤销本连接 OAuth 凭证族。
+`--version` 输出发行号、源码基准提交、源码摘要、修改状态和目标平台。`whoami` 输出实时授权；`login` 通过 `/connect/device` 完成设备码/二维码授权（支持 `--no-browser`、`--qr-file`、`--auth-json`），`logout` 撤销本连接 OAuth 凭证族。
 `identity` 读取主账号；`identity list` 列本连接允许的身份，`identity update` 输入 id 和需要修改的 name/avatar/description。仅手工 Key 支持 `identity create`，输入 requestKey/name/description；OAuth 新身份在授权页审核创建。不自动授权。
 
 ## 私有 Skill 与合集
