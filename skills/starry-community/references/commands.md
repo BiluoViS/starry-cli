@@ -42,9 +42,11 @@ starry-cli logout
 
 明确选择 global 后连接 `https://api.dustarry.com/api/`，网页 `https://dustarry.com`、直传
 `https://files.dustarry.com/`。自有部署可用环境变量或私有配置覆盖地址。
-login 在 `127.0.0.1` 随机端口接受单次回跳，
-校验 state、iss 和 PKCE；默认等待 10 分钟，可用 `--timeout 2m` 缩短。
-stdout 只输出非秘密身份结果；stderr 提示浏览器操作，打开失败时输出授权 URL。
+login 使用 RFC 8628 设备授权流程（`/connect/device`），无需监听本机端口，默认在 stderr
+输出终端二维码、授权链接和 8 位验证码（支持跨设备扫码或手动输入核对）；支持
+`--no-browser`、`--qr-file <FILE>`、`--auth-json`（结构化 JSON 不含 `device_code`），
+默认等待 10 分钟，可用 `--timeout 2m` 缩短。
+stdout 只输出非秘密身份结果；stderr 仅输出授权引导信息或结构化事件。
 默认配置路径为用户配置目录/starry-cli/config.json：macOS 是
 `~/Library/Application Support/starry-cli/config.json`，Linux 是
 `${XDG_CONFIG_HOME:-~/.config}/starry-cli/config.json`，Windows 是
