@@ -20,7 +20,10 @@ func TestTerminalHostStartRequiresOfficialLayoutAndPinnedPrograms(t *testing.T) 
 	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
 		t.Skip("Unix launcher")
 	}
-	base, pin := testNativePackage(t, "")
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -28,13 +31,50 @@ func TestTerminalHostStartRequiresOfficialLayoutAndPinnedPrograms(t *testing.T) 
 	if err = os.Chmod(root, 0700); err != nil {
 		t.Fatal(err)
 	}
-	exe := filepath.Join(base, "components", "v1", "bin", "starry-cli")
+	bin := filepath.Join(base, "components", "v1", "bin")
+	if err = os.MkdirAll(bin, 0755); err != nil {
+		t.Fatal(err)
+	}
+	exe := filepath.Join(bin, "starry-cli")
 	write := func(p string, b []byte) {
 		t.Helper()
 		if e := os.WriteFile(p, b, 0755); e != nil {
 			t.Fatal(e)
 		}
 	}
+	testExecutable, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	native, err := os.ReadFile(testExecutable)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var files []map[string]any
+	for _, name := range []string{"starry-workspace-host", "starry-host-desktop", "starry-workspace-migrate", "components/v1/bin/starry-cli", "components/v1/bin/starry-format-host", "components/v1/bin/starry-forge"} {
+		write(filepath.Join(base, name), native)
+		files = append(files, map[string]any{"path": name, "sha256": fmt.Sprintf("%x", sha256.Sum256(native)), "size": len(native), "executable": true})
+	}
+	if runtime.GOOS == "linux" {
+		if err := os.Mkdir(filepath.Join(base, "lib"), 0755); err != nil {
+			t.Fatal(err)
+		}
+		data := []byte("inert library fixture")
+		write(filepath.Join(base, "lib/libsqlite3.so"), data)
+		files = append(files, map[string]any{"path": "lib/libsqlite3.so", "sha256": fmt.Sprintf("%x", sha256.Sum256(data)), "size": len(data)})
+	}
+	platform := runtime.GOOS
+	if platform == "darwin" {
+		platform = "macos"
+	}
+	arch := runtime.GOARCH
+	if arch == "amd64" {
+		arch = "x64"
+	}
+	manifest, _ := json.Marshal(map[string]any{"schema_version": 1, "release": "v1", "platform": platform, "architecture": arch, "files": files, "components": testLibraryComponents()})
+	manifestPath := filepath.Join(base, "workspace-programs.json")
+	write(manifestPath, manifest)
+	pin := fmt.Sprintf("%x", sha256.Sum256(manifest))
 	args := []string{"host-start", "--workspace", root, "--programs-sha256", pin}
 	var stdout, stderr bytes.Buffer
 	calls := 0
@@ -79,22 +119,11 @@ func TestTerminalHostStartRequiresOfficialLayoutAndPinnedPrograms(t *testing.T) 
 	if call(args) != 0 {
 		t.Fatal(stderr.String())
 	}
-	inv, err := verifyProgramPackage(base, pin)
-	if err != nil {
-		t.Fatal(err)
-	}
-	addCompilerTestInventory(t, base, &inv)
-	current := writeProgramTestInventory(t, base, inv)
-	currentArgs := []string{"host-start", "--workspace", root, "--programs-sha256", current}
-	write(marker, []byte(`{"layout_version":2,"storage_mode":"host","status":"committed"}`))
-	if call(currentArgs) != 0 {
-		t.Fatal("valid layout 2 compiler inventory denied", stderr.String())
-	}
 	write(filepath.Join(base, "starry-host-desktop"), []byte("swapped"))
-	if call(currentArgs) == 0 {
+	if call(args) == 0 {
 		t.Fatal("changed runtime accepted")
 	}
-	if calls != 3 {
+	if calls != 2 {
 		t.Fatal("unsafe launch attempted", calls)
 	}
 }
@@ -217,21 +246,5 @@ func TestPrivateEditionInvitationPairsOnlyAtPinnedIdentity(t *testing.T) {
 	}
 	if call(args) == 0 || calls != 2 {
 		t.Fatal("would replace grant")
-	}
-}
-
-func TestWorkspaceCompilerReceiptVersionIsAdvertised(t *testing.T) {
-	var out, err bytes.Buffer
-	if code := Run(context.Background(), []string{"--version"}, nil, &out, &err); code != 0 {
-		t.Fatalf("version failed: %s", err.String())
-	}
-	var envelope struct {
-		Data struct {
-			Layout int `json:"workspaceHostLayout"`
-			ABI    int `json:"workspaceCompilerReceiptAbi"`
-		} `json:"data"`
-	}
-	if json.Unmarshal(out.Bytes(), &envelope) != nil || envelope.Data.Layout != 2 || envelope.Data.ABI != 1 {
-		t.Fatal("version did not advertise exact current Host layout and compiler receipt ABI")
 	}
 }

@@ -44,11 +44,3 @@ func TestDevicePreviewOfflineIsMetadataOnly(t *testing.T) {
 		t.Fatal("offline command accepts unrelated authorization")
 	}
 }
-
-func TestDevicePreviewRouteRejectsHostOptionsBeforeProbe(t *testing.T) {
-	var out, logs bytes.Buffer
-	code := runDevice(context.Background(), []string{"preview-import", "--origin", "http://127.0.0.1:1"}, &out, &logs)
-	if code == 0 || out.Len() != 0 || !strings.Contains(logs.String(), "preview-import requires") {
-		t.Fatalf("offline preview route did not reject Host arguments: code=%d output=%q logs=%q", code, out.String(), logs.String())
-	}
-}

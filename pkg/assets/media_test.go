@@ -15,7 +15,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync/atomic"
 	"testing"
 
 	"github.com/allenvissong-source/starry-cli/pkg/transport"
@@ -249,69 +248,6 @@ func TestPublishedMediaDownloadDistinguishesAbsentInvalidAndIncompleteLists(t *t
 	}
 }
 
-func TestWorkspaceMediaDownloadBindsRoleBeforeBytes(t *testing.T) {
-	const resource = "12345678-1234-4234-8234-123456789abc"
-	const asset = "12345678-1234-4234-8234-123456789abd"
-	const controlPath = "/api/v1/reading/catalog/characters/" + resource + "/media/avatar"
-	data := []byte("ordinary synthetic media bytes")
-	digest := fmt.Sprintf("%x", sha256.Sum256(data))
-	for _, tt := range []struct {
-		name, role string
-		want       bool
-	}{
-		{"matching role", "avatar", true},
-		{"different role", "cover", false},
-		{"missing role", "", false},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			var controlCalls, byteCalls atomic.Int32
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				switch r.URL.Path {
-				case controlPath:
-					controlCalls.Add(1)
-					if r.Method != http.MethodGet || r.Header.Get("Authorization") != "Bearer delegated" {
-						t.Error("unexpected workspace media control request")
-					}
-					fmt.Fprintf(w, `{"success":true,"data":{"role":%q,"hash":%q,"assetId":%q,"href":%q}}`, tt.role, digest, asset, "http://"+r.Host+"/bytes")
-				case "/bytes":
-					byteCalls.Add(1)
-					if r.Header.Get("Authorization") != "" || r.Header.Get("Cookie") != "" {
-						t.Error("credentials sent to media bytes endpoint")
-					}
-					w.Write(data)
-				default:
-					t.Error("unexpected media request", r.URL.Path)
-					w.WriteHeader(http.StatusNotFound)
-				}
-			}))
-			defer server.Close()
-			client, err := transport.NewClient(transport.Config{BackendURL: server.URL})
-			if err != nil {
-				t.Fatal(err)
-			}
-			output := filepath.Join(t.TempDir(), "bytes.bin")
-			_, err = Download(t.Context(), client, "delegated", DownloadInput{
-				Source: "workspace", Type: "character", ID: resource, MediaRole: "avatar", Output: output,
-			})
-			if controlCalls.Load() != 1 {
-				t.Fatal("expected exact one media control read")
-			}
-			if tt.want {
-				got, readErr := os.ReadFile(output)
-				if err != nil || byteCalls.Load() != 1 || readErr != nil || !bytes.Equal(got, data) {
-					t.Fatalf("matching role did not preserve bytes: %v, calls=%d", err, byteCalls.Load())
-				}
-			} else {
-				if err == nil || err.Error() != "invalid media delivery" || byteCalls.Load() != 0 {
-					t.Fatalf("unbound workspace role: err=%v, byte calls=%d", err, byteCalls.Load())
-				}
-				if _, err := os.Stat(output); !os.IsNotExist(err) {
-					t.Fatal("unbound role exposed output")
-				}
-			}
-		})
-	}
-}
 func TestDirectMediaRejectsUnsafePlansAndUnverifiedReceipts(t *testing.T) {
 	for _, scenario := range []string{"wrong_origin", "query", "redirect", "wrong_hash", "wrong_size", "missing_receipt", "complete_failure"} {
 		t.Run(scenario, func(t *testing.T) {

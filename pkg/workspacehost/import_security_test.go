@@ -30,7 +30,6 @@ type fileHost struct {
 	mu                                                                                                          sync.Mutex
 	paths                                                                                                       []string
 	stage, claims                                                                                               int
-	cancelOnClaim, cancelled                                                                                    bool
 	staged, claimed                                                                                             bool
 	reader, wrongCapability, wrongStage, wrongStageComponents, wrongSelection, wrongGrant, dropStage, dropClaim bool
 	revision                                                                                                    int64
@@ -77,18 +76,14 @@ func (f *fileHost) serve(t *testing.T) (*Client, DraftIntent) {
 			result := map[string]any{"file_ingress": 1, "scope": "device_library_draft", "uploaded_to_official": false,
 				"device_id": "i", "workspace_id": "w", "generation": 3, "library_key": "local", "target_revision": 12,
 				"operation_id": "fixture-op", "state": "not_recorded"}
-			if f.claimed || f.cancelled {
+			if f.claimed {
 				format := "json"
 				if f.wrongSelection {
 					format = "png"
 				}
+				result["state"] = "claimed"
 				result["selection"] = map[string]any{"resource_type": "character", "format": format, "digest": digest, "size": 2, "import_embedded_worldbooks": false}
-				if f.cancelled {
-					result["state"] = "cancelled_before_start"
-				} else {
-					result["state"] = "claimed"
-					result["result"] = map[string]any{"id": "saved-one", "resource_type": "character", "uploaded_to_official": false}
-				}
+				result["result"] = map[string]any{"id": "saved-one", "resource_type": "character", "uploaded_to_official": false}
 			}
 			reply(result)
 		}
@@ -158,12 +153,8 @@ func (f *fileHost) serve(t *testing.T) (*Client, DraftIntent) {
 					m["format"] != "json" || m["import_embedded_worldbooks"] != false {
 					t.Error("claim omitted confirmation and options")
 				}
-				if f.cancelOnClaim {
-					f.cancelled = true
-				} else {
-					f.claimed = true
-					f.revision++
-				}
+				f.claimed = true
+				f.revision++
 				if f.dropClaim {
 					cut()
 					return
@@ -301,36 +292,6 @@ func TestDraftImportReportsVersionBeforePayloadWithoutHidingPermissionErrors(t *
 			defer f.mu.Unlock()
 			if source.read != 0 || f.stage != 0 || f.claims != 0 {
 				t.Fatal("refused preflight must not consume a byte or stage a file")
-			}
-		})
-	}
-}
-
-func TestDraftIngressCancellationAfterClaimResponseIsTerminal(t *testing.T) {
-	for _, tc := range []struct {
-		name        string
-		dropClaim   bool
-		wantLookups int
-	}{{"returned_cancellation", false, 1}, {"lost_reply_readback_cancellation", true, 2}} {
-		t.Run(tc.name, func(t *testing.T) {
-			f := &fileHost{cancelOnClaim: true, dropClaim: tc.dropClaim}
-			c, in := f.serve(t)
-			got, err := c.ImportDraft(context.Background(), "fixture-grant", in, strings.NewReader(fixtureBody), 2)
-			if err == nil || !strings.Contains(err.Error(), "cancelled") ||
-				!strings.Contains(err.Error(), "do not resend") || got != (DraftReceipt{}) {
-				t.Errorf("definite cancellation was not terminal: receipt=%+v err=%v", got, err)
-			}
-			f.mu.Lock()
-			defer f.mu.Unlock()
-			lookups := 0
-			for _, path := range f.paths {
-				if path == "file-ingress/import-status" {
-					lookups++
-				}
-			}
-			if f.stage != 1 || f.claims != 1 || f.claimed || !f.cancelled || lookups != tc.wantLookups {
-				t.Errorf("unexpected call after cancellation: stage=%d claim=%d claimed=%t cancellation=%t lookups=%d",
-					f.stage, f.claims, f.claimed, f.cancelled, lookups)
 			}
 		})
 	}

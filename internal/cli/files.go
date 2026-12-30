@@ -712,7 +712,7 @@ func readContent(ctx context.Context, client *transport.Client, token, path stri
 	texts := map[string]string{}
 	var metadata map[string]any
 	var id, version, revision string
-	var entityVersion *int64
+	var entityVersion int64
 	total := 0
 	cursor := ""
 	cursors := map[string]bool{}
@@ -730,9 +730,8 @@ func readContent(ctx context.Context, client *transport.Client, token, path stri
 			return nil, nil, errors.New("invalid field continuation")
 		}
 		var data struct {
-			Version *int64         `json:"version"`
-			Fields  []contentField `json:"fields"`
-			Items   []struct {
+			Fields []contentField `json:"fields"`
+			Items  []struct {
 				contentField
 				Offset int    `json:"offset"`
 				Text   string `json:"text"`
@@ -745,14 +744,14 @@ func readContent(ctx context.Context, client *transport.Client, token, path stri
 		if page == 0 {
 			fields, metadata = data.Fields, meta
 			version, revision = text(meta["readingVersion"]), text(asObject(meta["revision"])["revision_id"])
-			id, entityVersion = text(meta["id"]), data.Version
+			id, entityVersion = text(meta["id"]), integer(meta["version"])
 			if version == "" && revision == "" {
 				return nil, nil, errors.New("missing content version")
 			}
 			if len(fields) > 128 {
 				return nil, nil, errors.New("too many fields")
 			}
-		} else if !reflect.DeepEqual(fields, data.Fields) || id != text(meta["id"]) || !reflect.DeepEqual(entityVersion, data.Version) ||
+		} else if !reflect.DeepEqual(fields, data.Fields) || id != text(meta["id"]) || entityVersion != integer(meta["version"]) ||
 			version != text(meta["readingVersion"]) ||
 			revision != text(asObject(meta["revision"])["revision_id"]) {
 			return nil, nil, errors.New("content changed during export")

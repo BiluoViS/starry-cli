@@ -11,6 +11,6 @@ MCP 的协议、逐请求认证、授权工具过滤和订阅仅在 `internal/ga
 CLI 不读取或要求 MCP exchange secret。MCP 不记录 API Key、服务密钥或代理 JWT。
 后端仍是目标对象、实时授权、配额、审核和持久操作语义的权威。
 构建使用 `GOWORK=off`，不添加同级模块 `replace`，不再依赖旧独立 MCP 仓库。
-API Key 仅从环境变量或私有配置文件（Unix 权限 0600 或更严格；Windows 验证当前打开句柄的私有 ACL）读取，不通过命令参数传递，不记录凭证。
+API Key 仅从环境变量或权限为 0600 的配置文件读取，不通过命令参数传递，不记录凭证。
 运行 `go test ./...`、`go test -race ./...`、`go vet ./...`、`go build ./...`。
 Go 文件使用 gofmt。二进制和临时产物放临时目录。不提交、不推送、不启用远程 CI。

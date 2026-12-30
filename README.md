@@ -61,7 +61,7 @@ To make the draft available as a fixed edition, run `device source-graph --works
 ## Skills and development
 
 - Add [Community](skills/starry-community/SKILL.md), [Characters](skills/starry-character/SKILL.md), [Worldbooks](skills/starry-worldbook/SKILL.md), or [Skills and Collections](skills/starry-assets/SKILL.md) to your assistant as needed. The release page also provides a separate Skills archive.
-- See the [file guide](FILES.md) for imports, exports, and images. Go applications can use the [`pkg/community`](pkg/community) SDK. With Go 1.26.12 or later (official release builds require exactly 1.26.12), build either executable using `GOWORK=off go build ./cmd/starry-cli` or `GOWORK=off go build ./cmd/starry-mcp`. The CLI does not import the MCP SDK or gateway.
+- See the [file guide](FILES.md) for imports, exports, and images. Go applications can use the [`pkg/community`](pkg/community) SDK. With Go 1.25 or later, build either executable using `GOWORK=off go build ./cmd/starry-cli` or `GOWORK=off go build ./cmd/starry-mcp`. The CLI does not import the MCP SDK or gateway.
 
 ## License
 
