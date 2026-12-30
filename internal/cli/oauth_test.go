@@ -47,8 +47,8 @@ func TestDeviceLoginPendingSlowDownQRAndNoLeak(t *testing.T) {
 			json.NewEncoder(w).Encode(map[string]any{
 				"issuer": issuer, "authorization_endpoint": issuer + "/oauth/authorize",
 				"device_authorization_endpoint": issuer + "/oauth/device_authorization",
-				"token_endpoint": issuer + "/oauth/token", "revocation_endpoint": issuer + "/oauth/revoke",
-				"code_challenge_methods_supported": []string{"S256"},
+				"token_endpoint":                issuer + "/oauth/token", "revocation_endpoint": issuer + "/oauth/revoke",
+				"code_challenge_methods_supported":               []string{"S256"},
 				"authorization_response_iss_parameter_supported": true,
 			})
 		case "/.well-known/oauth-protected-resource":
@@ -144,8 +144,8 @@ func TestDeviceLoginAuthJSONNoBrowserDeniedAndTimeout(t *testing.T) {
 			json.NewEncoder(w).Encode(map[string]any{
 				"issuer": issuer, "authorization_endpoint": issuer + "/oauth/authorize",
 				"device_authorization_endpoint": issuer + "/oauth/device_authorization",
-				"token_endpoint": issuer + "/oauth/token", "revocation_endpoint": issuer + "/oauth/revoke",
-				"code_challenge_methods_supported": []string{"S256"},
+				"token_endpoint":                issuer + "/oauth/token", "revocation_endpoint": issuer + "/oauth/revoke",
+				"code_challenge_methods_supported":               []string{"S256"},
 				"authorization_response_iss_parameter_supported": true,
 			})
 		case "/.well-known/oauth-protected-resource":

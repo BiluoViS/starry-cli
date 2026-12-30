@@ -25,7 +25,7 @@ func TestOAuthDiscoveryBindingAndRawForms(t *testing.T) {
 			json.NewEncoder(w).Encode(map[string]any{
 				"issuer": server.URL, "authorization_endpoint": server.URL + "/oauth/authorize",
 				"device_authorization_endpoint": server.URL + "/oauth/device_authorization",
-				"token_endpoint": server.URL + "/oauth/token", "revocation_endpoint": server.URL + "/oauth/revoke",
+				"token_endpoint":                server.URL + "/oauth/token", "revocation_endpoint": server.URL + "/oauth/revoke",
 				"code_challenge_methods_supported": []string{"S256"}, "authorization_response_iss_parameter_supported": true,
 			})
 		case "/.well-known/oauth-protected-resource":
