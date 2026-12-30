@@ -11,7 +11,9 @@ import (
 	"path/filepath"
 	"strconv"
 	"syscall"
+	"time"
 
+	"github.com/allenvissong-source/starry-cli/pkg/workspacehost"
 	"golang.org/x/sys/windows"
 )
 
@@ -77,4 +79,35 @@ func configureDetachedProcess(cmd *exec.Cmd) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{
 		CreationFlags: windows.DETACHED_PROCESS | windows.CREATE_NEW_PROCESS_GROUP,
 	}
+}
+
+func configureForegroundProcess(cmd *exec.Cmd) {
+	cmd.SysProcAttr = &syscall.SysProcAttr{
+		CreationFlags: windows.CREATE_NEW_PROCESS_GROUP,
+	}
+}
+
+func cancelForegroundProcess(cmd *exec.Cmd, stopClient *workspacehost.V1HostClient, waitDelay time.Duration) error {
+	if cmd == nil || cmd.Process == nil {
+		return os.ErrProcessDone
+	}
+	var graceful func(time.Duration) error
+	if stopClient != nil {
+		graceful = func(timeout time.Duration) error {
+			stopCtx, cancel := context.WithTimeout(context.Background(), timeout)
+			defer cancel()
+			return stopClient.Stop(stopCtx)
+		}
+	}
+	pid := cmd.Process.Pid
+	return cancelForegroundWithFallback(true, waitDelay, foregroundCancelOps{
+		gracefulStop: graceful,
+		ctrlBreak: func() error {
+			if pid <= 0 || uint64(pid) > uint64(^uint32(0)) {
+				return errors.New("invalid foreground process ID")
+			}
+			return windows.GenerateConsoleCtrlEvent(windows.CTRL_BREAK_EVENT, uint32(pid))
+		},
+		kill: cmd.Process.Kill,
+	})
 }

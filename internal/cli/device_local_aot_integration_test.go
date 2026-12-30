@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -31,7 +30,7 @@ func killHost(ctx context.Context, root string, results ...map[string]any) {
 			continue
 		}
 		image, _, alive, err := localProcessImage(ctx, int(pid))
-		if err != nil || !alive || filepath.Base(image) != programName("starry-workspace-host") {
+		if err != nil || !alive || filepath.Base(image) != programName("starry-host-desktop") {
 			continue
 		}
 		if relative, err := filepath.Rel(root, image); err != nil || relative == ".." ||
@@ -44,12 +43,35 @@ func killHost(ctx context.Context, root string, results ...map[string]any) {
 	}
 }
 
+// An owner may already have published discovery when a later readiness
+// check fails before the CLI has returned a PID. Only consider test images.
+func reapTestOwner(t *testing.T, temporary, root string) {
+	t.Helper()
+	t.Cleanup(func() {
+		raw, err := smallRegular(filepath.Join(root, "runtime", "local-service.json"), 64<<10)
+		if err != nil {
+			return
+		}
+		var d struct {
+			PID        int `json:"pid"`
+			ServicePID int `json:"service_pid"`
+		}
+		if json.Unmarshal(raw, &d) != nil {
+			return
+		}
+		if d.ServicePID == 0 {
+			d.ServicePID = d.PID
+		}
+		killHost(context.Background(), temporary, map[string]any{"service_pid": float64(d.ServicePID)})
+	})
+}
+
 // The real CLI and AOT Host run without cloud credentials in disposable roots.
 // Release verification supplies the complete distribution. With explicit standalone
 // binaries the unit fixture supplies the inert companions instead.
 func TestManagedLocalServiceAgainstAOT(t *testing.T) {
 	skipUnlessUnix(t)
-	source, pin, cli := realCLITestDistribution(t)
+	source, pin, cli, v1 := realCLITestDistribution(t)
 	temporary, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -66,8 +88,10 @@ func TestManagedLocalServiceAgainstAOT(t *testing.T) {
 	run := func(args ...string) (map[string]any, string, error) {
 		ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 		defer cancel()
-		cmd := exec.CommandContext(ctx, cli, append([]string{"device"}, args...)...)
-		cmd.Env = []string{"HOME=" + temporary, "PATH=/usr/bin:/bin"}
+		cmd, setupErr := isolatedDeviceCommand(ctx, temporary, cli, append([]string{"device"}, args...)...)
+		if setupErr != nil {
+			return nil, setupErr.Error(), setupErr
+		}
 		raw, err := cmd.CombinedOutput()
 		var result map[string]any
 		if err == nil {
@@ -89,17 +113,22 @@ func TestManagedLocalServiceAgainstAOT(t *testing.T) {
 	for _, directory := range programs {
 		mustRun("host-install", "--package", source, "--programs-sha256", pin, "--program-directory", directory)
 	}
+	reapTestOwner(t, temporary, root)
 	var started []map[string]any
 	stopped := false
 	t.Cleanup(func() {
 		if stopped {
 			return
 		}
-		if _, err := os.Stat(credential); os.IsNotExist(err) {
+		if _, err := os.Stat(credential); !v1 && os.IsNotExist(err) {
 			_, _, _ = run("local-pair", "--workspace-root", root, "--credential-file", credential,
 				"--ticket-file", filepath.Join(root, "runtime", "admin-pairing-ticket"))
 		}
-		_, output, err := run("host-stop", "--workspace", root, "--credential-file", credential)
+		stopArgs := []string{"host-stop", "--workspace", root}
+		if !v1 {
+			stopArgs = append(stopArgs, "--credential-file", credential)
+		}
+		_, output, err := run(stopArgs...)
 		if err != nil {
 			t.Errorf("isolated Host cleanup failed: %v %s", err, output)
 			if len(started) == 0 {
@@ -143,6 +172,27 @@ func TestManagedLocalServiceAgainstAOT(t *testing.T) {
 	}
 	if initial == nil {
 		t.Fatal("no CLI selected a live owner")
+	}
+	if v1 {
+		discovered := mustRun("host-discover", "--workspace", root)
+		reused := mustRun("host-start", "--workspace", root, "--program-directory", programs[1])
+		if len(started) != 6 || reused["status"] != "reused" || discovered["service_pid"] != initial["service_pid"] || reused["instance_id"] != initial["instance_id"] || initial["workspace_id"] == nil {
+			t.Fatal("concurrent V1 starts did not reuse the same owner")
+		}
+		restarted := mustRun("host-restart", "--workspace", root, "--program-directory", programs[1])
+		started = append(started, restarted)
+		if restarted["instance_id"] == initial["instance_id"] || restarted["generation"] == initial["generation"] || restarted["workspace_id"] != initial["workspace_id"] || restarted["service_pid"] == initial["service_pid"] {
+			t.Fatal("V1 restart failed to retain workspace or rotate owner")
+		}
+		if r := mustRun("host-stop", "--workspace", root); r["status"] != "stopped" {
+			t.Fatal("V1 stop not acknowledged")
+		}
+		stopped = true
+		if _, _, err := run("host-discover", "--workspace", root); err == nil {
+			t.Fatal("stale owner was still discoverable")
+		}
+		t.Log("six V1 starts, shared owner, selected-package reuse, restart with a new generation, stop and stale discovery rejection verified")
+		return
 	}
 	mustRun("local-pair", "--workspace-root", root, "--credential-file", credential,
 		"--ticket-file", filepath.Join(root, "runtime", "admin-pairing-ticket"))

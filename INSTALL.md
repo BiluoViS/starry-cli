@@ -25,7 +25,12 @@ CLI、可选格式宿主、能力清单和许可证应保持相邻。运行 `sta
 整个文件夹复制到助手客户端的 skills 目录，保留各自的 references。Windows MSI
 安装目录及便携包均包含这些目录；独立 Skills ZIP 也提供相同内容。安装 CLI 不会替你注册 Skills。
 
-安装或重启使用布局 2 的 Workspace Host 时，`--version` 输出应包含
+完整的两方 V1 工作区包包含 Rust Host、Library Sidecar、DSH Gateway、CLI、
+格式工具、Forge 和独立预览程序。安装时须验证清单摘要、程序、许可、
+编译器动态库及回执。Windows 和 Linux 的 Dart 组件还依赖包内 SQLite。
+首次启动选择新的私有空目录，后续重启和恢复使用本版工作区及备份。
+
+独立 Dart Host 使用布局 2 时，`--version` 输出应包含
 `workspaceHostLayout: 2` 和 `workspaceCompilerReceiptAbi: 1`。CLI 会校验
 安装包的编译器收据和动态库；升级 CLI 本身不迁移工作区。
 

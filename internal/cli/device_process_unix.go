@@ -3,19 +3,15 @@
 package cli
 
 import (
-	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"errors"
 	"io"
 	"os"
 	"os/exec"
-	"path/filepath"
-	"runtime"
-	"strconv"
-	"strings"
 	"syscall"
 	"time"
+
+	"github.com/allenvissong-source/starry-cli/pkg/workspacehost"
 )
 
 func hashProgramFile(file *os.File) (string, error) {
@@ -24,57 +20,18 @@ func hashProgramFile(file *os.File) (string, error) {
 	return hex.EncodeToString(hash.Sum(nil)), err
 }
 
-func localProcessImage(ctx context.Context, pid int) (string, string, bool, error) {
-	if pid <= 0 {
-		return "", "", false, errors.New("invalid Host process ID")
-	}
-	if runtime.GOOS == "linux" {
-		image, err := filepath.EvalSymlinks("/proc/" + strconv.Itoa(pid) + "/exe")
-		if os.IsNotExist(err) {
-			return "", "", false, nil
-		}
-		if err != nil {
-			return "", "", false, errors.New("cannot verify live Host executable")
-		}
-		raw, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/stat")
-		boot, bootErr := os.ReadFile("/proc/sys/kernel/random/boot_id")
-		status, statusErr := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/status")
-		fields := strings.Fields(string(raw)[strings.LastIndex(string(raw), ")")+1:])
-		if err != nil || bootErr != nil || statusErr != nil || len(fields) <= 19 {
-			return "", "", false, errors.New("cannot verify live Host start marker")
-		}
-		if fields[0] == "Z" || fields[0] == "X" {
-			return "", "", false, nil
-		}
-		leader := false
-		for _, line := range strings.Split(string(status), "\n") {
-			if strings.HasPrefix(line, "Tgid:") {
-				leader = strings.TrimSpace(strings.TrimPrefix(line, "Tgid:")) == strconv.Itoa(pid)
-			}
-		}
-		if !leader {
-			return "", "", false, errors.New("Host receipt refers to a thread instead of its process")
-		}
-		return image, strings.TrimSpace(string(boot)) + ":" + fields[19], true, nil
-	}
-	probe, cancel := context.WithTimeout(ctx, 2*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(probe, "/bin/ps", "-p", strconv.Itoa(pid), "-o", "comm=")
-	raw, err := cmd.Output()
-	if err != nil {
-		var exit *exec.ExitError
-		if errors.As(err, &exit) && exit.ExitCode() == 1 {
-			return "", "", false, nil
-		}
-		return "", "", false, errors.New("cannot inspect Host process")
-	}
-	image := strings.TrimSpace(string(raw))
-	if !filepath.IsAbs(image) {
-		return "", "", false, errors.New("Host process has no verifiable executable path")
-	}
-	return image, "", true, nil
-}
-
 func configureDetachedProcess(cmd *exec.Cmd) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+}
+
+func configureForegroundProcess(*exec.Cmd) {}
+
+func cancelForegroundProcess(cmd *exec.Cmd, _ *workspacehost.V1HostClient, waitDelay time.Duration) error {
+	if cmd == nil || cmd.Process == nil {
+		return os.ErrProcessDone
+	}
+	return cancelForegroundWithFallback(false, waitDelay, foregroundCancelOps{
+		interrupt: func() error { return cmd.Process.Signal(os.Interrupt) },
+		kill:      cmd.Process.Kill,
+	})
 }

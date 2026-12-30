@@ -10,6 +10,9 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"time"
+
+	"github.com/allenvissong-source/starry-cli/pkg/workspacehost"
 )
 
 func hashProgramFile(file *os.File) (string, error) {
@@ -23,3 +26,15 @@ func localProcessImage(context.Context, int) (string, string, bool, error) {
 }
 
 func configureDetachedProcess(*exec.Cmd) {}
+
+func configureForegroundProcess(*exec.Cmd) {}
+
+func cancelForegroundProcess(cmd *exec.Cmd, _ *workspacehost.V1HostClient, waitDelay time.Duration) error {
+	if cmd == nil || cmd.Process == nil {
+		return os.ErrProcessDone
+	}
+	return cancelForegroundWithFallback(false, waitDelay, foregroundCancelOps{
+		interrupt: func() error { return cmd.Process.Signal(os.Interrupt) },
+		kill:      cmd.Process.Kill,
+	})
+}

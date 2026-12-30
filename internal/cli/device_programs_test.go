@@ -19,27 +19,18 @@ func testLibraryComponents() map[string]any {
 	}
 }
 
-func TestCompilerInventoryRequiresExactDataPairAndMatchingSlice(t *testing.T) {
+func TestCompilerInventoryRequiresExactV1PairAndMatchingSlice(t *testing.T) {
 	if runtime.GOOS != "darwin" && runtime.GOOS != "linux" {
 		t.Skip("native protected process path")
 	}
-	root, pin := testNativePackage(t, "")
+	if compatibleLibraryComponents(testLibraryComponents()) {
+		t.Fatal("retired legacy starry-workspace components must be rejected")
+	}
+	root, pin, _ := buildTestV1TwoPartyPackage(t, testV1EngineComponents(), false)
 	inv, err := verifyProgramPackage(root, pin)
 	if err != nil {
 		t.Fatal(err)
 	}
-	data := inv.Components["data"].(map[string]any)
-	data["conversation"] = 2
-	if compatibleLibraryComponents(inv.Components) {
-		t.Fatal("mixed data versions accepted")
-	}
-	data["authoring"] = 4
-	if compatibleLibraryComponents(inv.Components) {
-		t.Fatal("current data accepted without compiler identity")
-	}
-	build := "48aa71f432b80f0a"
-	inv.Components["rust"] = map[string]any{"native_compiler": build}
-	inv.Components["agent"] = map[string]any{"layout": 2}
 	write := func(name string, raw []byte) programFile {
 		t.Helper()
 		if err := os.WriteFile(filepath.Join(root, name), raw, 0600); err != nil {
@@ -58,87 +49,25 @@ func TestCompilerInventoryRequiresExactDataPairAndMatchingSlice(t *testing.T) {
 			t.Fatalf("wanted valid=%t, got %v", want, err)
 		}
 	}
-	check(false)
-	name := "libstarry_prompt_compiler_ffi.so"
-	if runtime.GOOS == "darwin" {
-		name = "libstarry_prompt_compiler_ffi.dylib"
-	}
-	lib := write(name, []byte("compiler inventory fixture"))
-	inv.Compiler = &compilerReceipt{Version: 1, Provenance: "trusted_build_runtime_probe", Path: name, Size: lib.Size, SHA256: lib.SHA256, Revision: strings.Repeat("a", 40), Content: bytesDigest([]byte("source")), Build: build, ABI: "1", Schema: "starry-prompt-compiler-ffi-v1"}
-	slice := inv
-	slice.Files = []programFile{lib}
-	raw, err := json.Marshal(slice)
-	if err != nil {
-		t.Fatal(err)
-	}
-	inv.Files = append(inv.Files, lib, write("workspace-compiler-ffi.json", raw))
 	check(true)
+	origBuild := inv.Compiler.Build
 	inv.Compiler.Build = "0000000000000000"
 	check(false)
-	inv.Compiler.Build = build
+	inv.Compiler.Build = origBuild
 	inv.Compiler.ABI = "2"
 	check(false)
 	inv.Compiler.ABI = "1"
 	inv.Compiler.Revision = strings.Repeat("b", 40)
 	check(false)
+	inv.Compiler.Revision = strings.Repeat("a", 40)
 	inv.Compiler = nil
 	check(false)
 }
 
-func testNativePackage(t *testing.T, host string) (string, string) {
+func testNativePackage(t *testing.T, _ string) (string, string) {
 	t.Helper()
-	root, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Chmod(root, 0700); err != nil {
-		t.Fatal(err)
-	}
-	exe, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
-	var files []programFile
-	for _, name := range []string{"starry-workspace-host", "starry-host-desktop", "starry-workspace-migrate",
-		"components/v1/bin/starry-cli", "components/v1/bin/starry-format-host", "components/v1/bin/starry-forge", "identity/ailore.md"} {
-		source := exe
-		if name == "starry-workspace-host" && host != "" {
-			source = host
-		}
-		raw, err := os.ReadFile(source)
-		if err != nil {
-			t.Fatal(err)
-		}
-		target := filepath.Join(root, filepath.FromSlash(name))
-		if err := os.MkdirAll(filepath.Dir(target), 0700); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(target, raw, 0700); err != nil {
-			t.Fatal(err)
-		}
-		files = append(files, programFile{Path: name, Size: int64(len(raw)), SHA256: bytesDigest(raw), Executable: name != "identity/ailore.md"})
-	}
-	if runtime.GOOS == "linux" {
-		if err := os.MkdirAll(filepath.Join(root, "lib"), 0700); err != nil {
-			t.Fatal(err)
-		}
-		raw := []byte("isolated non-executed SQLite fixture")
-		if err := os.WriteFile(filepath.Join(root, "lib/libsqlite3.so"), raw, 0600); err != nil {
-			t.Fatal(err)
-		}
-		files = append(files, programFile{Path: "lib/libsqlite3.so", Size: int64(len(raw)), SHA256: bytesDigest(raw)})
-	}
-	raw, err := json.Marshal(programInventory{
-		Version: 1, Release: "v1", Platform: nativePackagePlatform(), Architecture: nativePackageArch(),
-		Components: testLibraryComponents(), Files: files,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(root, "workspace-programs.json"), raw, 0600); err != nil {
-		t.Fatal(err)
-	}
-	return root, bytesDigest(raw)
+	root, pin, _ := buildTestV1TwoPartyPackage(t, testV1EngineComponents(), false)
+	return root, pin
 }
 
 func TestCompletePackageInstallIsAtomicAndRejectsUnlistedOrChangedAssets(t *testing.T) {
@@ -185,10 +114,16 @@ func TestCompletePackageInstallIsAtomicAndRejectsUnlistedOrChangedAssets(t *test
 }
 
 // realCLITestDistribution selects the same verified package in lifecycle and content tests.
-func realCLITestDistribution(t *testing.T) (string, string, string) {
+func realCLITestDistribution(t *testing.T) (string, string, string, bool) {
 	t.Helper()
 	distribution := os.Getenv("STARRY_WORKSPACE_TEST_DISTRIBUTION")
 	host, cli := os.Getenv("STARRY_WORKSPACE_HOST_TEST_EXECUTABLE"), os.Getenv("STARRY_DEVICE_CLI_TEST_EXECUTABLE")
+	if distribution != "" || host != "" || cli != "" || os.Getenv("STARRY_WORKSPACE_TEST_COMPILER_DISTRIBUTION") != "" {
+		if err := deviceTestIsolation(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var v1 bool
 	var packageSource, packageDigest string
 	if distribution != "" {
 		packageSource = distribution
@@ -201,12 +136,80 @@ func realCLITestDistribution(t *testing.T) (string, string, string) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		v1 = isV1RustHostInventory(inventory)
 		cli = filepath.Join(distribution, "components", inventory.Release, "bin", programName("starry-cli"))
 		t.Logf("validated complete distribution: %s; %d files", packageDigest, len(inventory.Files))
 	} else if filepath.IsAbs(host) && filepath.IsAbs(cli) {
 		packageSource, packageDigest = testNativePackage(t, host)
+	} else if host != "" || cli != "" || os.Getenv("STARRY_WORKSPACE_TEST_COMPILER_DISTRIBUTION") != "" {
+		t.Fatal("provide both standalone Host and CLI as absolute paths")
 	} else {
 		t.Skip("requires current real CLI and AOT Host")
 	}
-	return packageSource, packageDigest, cli
+	return packageSource, packageDigest, cli, v1
+}
+
+func TestRetiredProgramRejectedEvenWithPinnedManifest(t *testing.T) {
+	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
+		t.Skip("native protected process path")
+	}
+	for _, retired := range []string{"starry-workspace-migrate", "starry-workspace-host"} {
+		t.Run(retired, func(t *testing.T) {
+			root, pin, _ := buildTestV1TwoPartyPackage(t, testV1EngineComponents(), false)
+			inv, err := verifyProgramPackage(root, pin)
+			if err != nil {
+				t.Fatal(err)
+			}
+			name := programName(retired)
+			data := []byte("inert")
+			if err := os.WriteFile(filepath.Join(root, name), data, 0600); err != nil {
+				t.Fatal(err)
+			}
+			inv.Files = append(inv.Files, programFile{Path: name, Size: int64(len(data)), SHA256: bytesDigest(data)})
+			raw := v1JSON(t, inv)
+			if err := os.WriteFile(filepath.Join(root, "workspace-programs.json"), raw, 0600); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := verifyProgramPackage(root, bytesDigest(raw)); err == nil {
+				t.Fatalf("expected rejection of listed retired program %s", retired)
+			}
+		})
+	}
+}
+
+func TestServiceInventoryNeedsBothHostsAndAllCLITools(t *testing.T) {
+	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
+		t.Skip("native protected process path")
+	}
+	root, pin := testNativePackage(t, "")
+	complete, err := verifyProgramPackage(root, pin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, file := range complete.Files {
+		if !file.Executable {
+			continue
+		}
+		t.Run(filepath.Base(file.Path), func(t *testing.T) {
+			source := filepath.Join(root, filepath.FromSlash(file.Path))
+			saved := filepath.Join(t.TempDir(), filepath.Base(file.Path))
+			if err := os.Rename(source, saved); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() {
+				if err := os.Rename(saved, source); err != nil {
+					t.Error(err)
+				}
+			})
+			inv := complete
+			inv.Files = append(complete.Files[:i:i], complete.Files[i+1:]...)
+			raw := v1JSON(t, inv)
+			if err := os.WriteFile(filepath.Join(root, "workspace-programs.json"), raw, 0600); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := verifyProgramPackage(root, bytesDigest(raw)); err == nil {
+				t.Fatal("incomplete service package accepted")
+			}
+		})
+	}
 }

@@ -1,11 +1,105 @@
 package cli
 
 import (
+	"errors"
+	"os"
 	"path/filepath"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
 )
+
+// Windows private file DACL contract shared with GUI (workspace_private_file_io.dart):
+// protected DACL granting Full Access strictly to OWNER RIGHTS (OW) and SYSTEM (SY).
+const windowsPrivateFileSDDL = "D:P(A;;FA;;;OW)(A;;FA;;;SY)"
+
+func protectPrivateFile(path string) error {
+	sd, err := windows.SecurityDescriptorFromString(windowsPrivateFileSDDL)
+	if err != nil {
+		return errors.New("cannot build protected Windows DACL")
+	}
+	dacl, present, err := sd.DACL()
+	if err != nil || !present || dacl == nil {
+		return errors.New("cannot extract protected Windows DACL")
+	}
+	if err := windows.SetNamedSecurityInfo(
+		path,
+		windows.SE_FILE_OBJECT,
+		windows.DACL_SECURITY_INFORMATION|windows.PROTECTED_DACL_SECURITY_INFORMATION,
+		nil,
+		nil,
+		dacl,
+		nil,
+	); err != nil {
+		return errors.New("cannot apply protected Windows DACL")
+	}
+	return nil
+}
+
+func replacePrivateFile(src, dst string) error {
+	from, err := windows.UTF16PtrFromString(src)
+	if err != nil {
+		return err
+	}
+	to, err := windows.UTF16PtrFromString(dst)
+	if err != nil {
+		return err
+	}
+	return windows.MoveFileEx(from, to, windows.MOVEFILE_REPLACE_EXISTING|windows.MOVEFILE_WRITE_THROUGH)
+}
+
+func verifyTrustedProgramHandle(file *os.File, _ os.FileInfo) bool {
+	user, err := windows.GetCurrentProcessToken().GetTokenUser()
+	if err != nil {
+		return false
+	}
+	userSID := user.User.Sid.String()
+	privilegedOwner := func(sid string) bool {
+		switch sid {
+		case userSID, "S-1-5-18", "S-1-5-32-544",
+			"S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464":
+			return true
+		}
+		return false
+	}
+	sd, err := windows.GetSecurityInfo(
+		windows.Handle(file.Fd()),
+		windows.SE_FILE_OBJECT,
+		windows.OWNER_SECURITY_INFORMATION|windows.DACL_SECURITY_INFORMATION,
+	)
+	if err != nil {
+		return false
+	}
+	owner, _, err := sd.Owner()
+	if err != nil || owner == nil || !privilegedOwner(owner.String()) {
+		return false
+	}
+	flags, _, err := sd.Control()
+	if err != nil {
+		return false
+	}
+	dacl, present, err := sd.DACL()
+	if err != nil || !present || dacl == nil {
+		return false
+	}
+	aces := make([]windowsDACLACE, 0, dacl.AceCount)
+	for i := uint32(0); i < uint32(dacl.AceCount); i++ {
+		var ace *windows.ACCESS_ALLOWED_ACE
+		if windows.GetAce(dacl, i, &ace) != nil || ace == nil {
+			return false
+		}
+		entry := windowsDACLACE{
+			Type:  ace.Header.AceType,
+			Flags: ace.Header.AceFlags,
+			Mask:  uint32(ace.Mask),
+		}
+		if ace.Header.AceType == windows.ACCESS_ALLOWED_ACE_TYPE {
+			entry.SID = (*windows.SID)(unsafe.Pointer(&ace.SidStart)).String()
+		}
+		aces = append(aces, entry)
+	}
+	return isValidWindowsTrustedProgramDACL(flags&windows.SE_DACL_PROTECTED != 0, userSID, aces)
+}
 
 // Verify the NTFS ACLs all the way up the path: a trusted file can still be
 // replaced or redirected by an untrusted principal with parent delete rights.

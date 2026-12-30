@@ -16,14 +16,25 @@ import (
 )
 
 const deviceHelp = `Device library (no Starry cloud login):
+S1 V1 active commands (supported against V1 starry-host-desktop and offline):
   device host-install --package ABS_COMPLETE_DISTRIBUTION --programs-sha256 TRUSTED_DIGEST [--program-directory ABS_PRIVATE_DIRECTORY]
   device host-start --workspace ABS_PRIVATE_DIRECTORY [--create] [--program-directory ABS_PRIVATE_DIRECTORY] [--foreground] [--port LOOPBACK_PORT] [--edition-pairing-file ABS_NEW_FILE]
   device host-start --workspace ABS_PRIVATE_DIRECTORY --programs-sha256 TRUSTED_DIGEST (CLI inside a complete distribution)
   device host-discover --workspace ABS_PRIVATE_DIRECTORY
-  device host-stop --workspace ABS_PRIVATE_DIRECTORY --credential-file ABS_ADMIN_FILE
-  device host-restart --workspace ABS_PRIVATE_DIRECTORY --credential-file ABS_ADMIN_FILE [--program-directory ABS_PRIVATE_DIRECTORY]
-  device host-upgrade --workspace ABS_PRIVATE_DIRECTORY --credential-file ABS_ADMIN_FILE --package ABS_COMPLETE_DISTRIBUTION --programs-sha256 TRUSTED_DIGEST [--program-directory ABS_PRIVATE_DIRECTORY]
+  device host-stop --workspace ABS_PRIVATE_DIRECTORY [--credential-file ABS_ADMIN_FILE] (V1 starry-host-desktop uses verified local-connection.json)
+  device host-restart --workspace ABS_PRIVATE_DIRECTORY [--credential-file ABS_ADMIN_FILE] [--program-directory ABS_PRIVATE_DIRECTORY]
+  device host-upgrade --workspace ABS_PRIVATE_DIRECTORY [--credential-file ABS_ADMIN_FILE] --package ABS_COMPLETE_DISTRIBUTION --programs-sha256 TRUSTED_DIGEST [--program-directory ABS_PRIVATE_DIRECTORY]
   device host-status --origin URL --workspace ID --instance ID --components SHA256
+  device diagnostics --workspace ABS_PRIVATE_DIRECTORY
+  device recover-admission --workspace ABS_PRIVATE_DIRECTORY [--operation-id ID] [--run-id ID] [--workspace-id ID] (one or both original IDs)
+  device recover-admission --workspace ABS_PRIVATE_DIRECTORY --operation-kind chat.compact --operation-id ID [--workspace-id ID] (lookup only)
+  device reconcile-compaction --workspace ABS_PRIVATE_DIRECTORY --operation-id ID --audit-id ID --fact-summary TEXT [--workspace-id ID] (record review only)
+  device reconcile-run --workspace ABS_PRIVATE_DIRECTORY --run-id ID --expected-revision N --target-status STATUS --fact-summary TEXT
+  device reconcile-operation --workspace ABS_PRIVATE_DIRECTORY --authority-id ID --run-id ID --call-id ID --step-key KEY --expected-revision N --action ACTION --outcome-class CLASS --fact-summary TEXT [--unlock-conflict-lock] [--audit-id ID]
+  device backup-verify --edition EXPECTED_SHA256 --input ABS_ARCHIVE (offline; no grant, install or restore)
+  device preview-import --input ABS_FILE [--type character|worldbook|skill|collection] (offline; no device or credentials)
+
+Legacy Workspace Host / S2.4-deferred commands (not supported on V1 starry-host-desktop until S2.4):
   device local-pair --workspace-root ABS_PRIVATE_DIRECTORY --ticket-file ABS_PRIVATE_TICKET --credential-file ABS_NEW_FILE [--scope editionRead]
   device local-reader-invite --workspace-root ABS_PRIVATE_DIRECTORY --credential-file ABS_ADMIN_FILE --output ABS_NEW_INVITATION
   device local-renew --workspace-root ABS_PRIVATE_DIRECTORY --credential-file ABS_PRIVATE_FILE
@@ -37,8 +48,6 @@ const deviceHelp = `Device library (no Starry cloud login):
   device backup-export --origin URL --workspace ID --instance ID --components SHA256 [--grant-file FILE] --edition SHA256 --output ABS_NEW_ARCHIVE
   device backup-repair --origin URL --workspace ID --instance ID --components SHA256 [--grant-file ADMIN_FILE] --edition EXPECTED_SHA256 --input ABS_ARCHIVE --operation-id ID
   device backup-restore --workspace-root ABS_PRIVATE_DIRECTORY --credential-file ABS_WRITER_FILE --edition EXPECTED_SHA256 --input ABS_ARCHIVE --operation-id KEY
-  device backup-verify --edition EXPECTED_SHA256 --input ABS_ARCHIVE (offline; no grant, install or restore)
-  device preview-import --input ABS_FILE [--type character|worldbook|skill|collection] (offline; no device or credentials)
   device import-target --origin URL --workspace ID --instance ID --components SHA256 [--grant-file WRITER_FILE]
   device import-draft [same pinned Host and writer grant] --library-key local --generation N --target-revision R --type TYPE --format FORMAT --input ABS_FILE --size BYTES --sha256 SHA256 --operation-id KEY --confirm-device-import [--include-embedded-worldbooks]
   device import-status [same pinned Host and writer grant] --library-key local --generation N --target-revision R --type TYPE --format FORMAT --size BYTES --sha256 SHA256 --operation-id KEY [--include-embedded-worldbooks]
@@ -88,6 +97,9 @@ func runDevice(ctx context.Context, args []string, out, stderr io.Writer) int {
 	if action == "host-start" || action == "host-status" || action == "host-install" ||
 		action == "host-discover" || action == "host-stop" || action == "host-restart" || action == "host-upgrade" {
 		return runDeviceHost(ctx, args, out, stderr, os.Executable, detachedHost)
+	}
+	if action == "diagnostics" || action == "recover-admission" || action == "reconcile-compaction" || action == "reconcile-run" || action == "reconcile-operation" {
+		return runDeviceV1Control(ctx, args, out, stderr)
 	}
 	if action == "local-reader-invite" {
 		return runLocalReaderInvite(ctx, args[1:], out, stderr)

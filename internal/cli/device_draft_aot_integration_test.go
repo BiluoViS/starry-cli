@@ -11,7 +11,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"testing"
@@ -25,11 +24,20 @@ import (
 func TestDeviceCLIImportsDraftIntoStandaloneHost(t *testing.T) {
 	skipUnlessUnix(t)
 	host, runtime := os.Getenv("STARRY_ISOLATED_DRAFT_HOST"), os.Getenv("STARRY_ISOLATED_DRAFT_RUNTIME")
-	if os.Getenv("STARRY_ISOLATED_DRAFT_AOT") != "no-cloud-fixture-v1" || !filepath.IsAbs(host) || !filepath.IsAbs(runtime) {
+	if host == "" && runtime == "" && os.Getenv("STARRY_ISOLATED_DRAFT_AOT") == "" {
 		t.Skip("run with an explicitly compiled isolated standalone Host and runtime")
+	}
+	if err := deviceTestIsolation(); err != nil {
+		t.Fatal(err)
+	}
+	if os.Getenv("STARRY_ISOLATED_DRAFT_AOT") != "no-cloud-fixture-v1" || !filepath.IsAbs(host) || !filepath.IsAbs(runtime) {
+		t.Fatal("missing mock AOT marker or explicit Host and runtime")
 	}
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(root, 0700); err != nil {
 		t.Fatal(err)
 	}
 	work := filepath.Join(root, "workspace")
@@ -40,9 +48,10 @@ func TestDeviceCLIImportsDraftIntoStandaloneHost(t *testing.T) {
 	defer cancel()
 	start := func(port string) (workspacehost.Config, func()) {
 		ticket := filepath.Join(work, "runtime", "pairing-ticket")
-		cmd := exec.CommandContext(ctx, host, "--workspace", work, "--runtime", runtime, "--bind", "127.0.0.1", "--port", port, "--local-service", "1", "--pairing-file", ticket, "--injection-port", "0", "--injection-discovery", filepath.Join(work, "runtime", "test-injection.json"))
-		cmd.Env = []string{"HOME=" + root, "PATH=/usr/bin:/bin"}
-		cmd.Dir = root
+		cmd, err := isolatedDeviceCommand(ctx, root, host, "--workspace", work, "--runtime", runtime, "--bind", "127.0.0.1", "--port", port, "--local-service", "1", "--pairing-file", ticket, "--injection-port", "0", "--injection-discovery", filepath.Join(work, "runtime", "test-injection.json"))
+		if err != nil {
+			t.Fatal(err)
+		}
 		stderr := &bytes.Buffer{}
 		cmd.Stderr = stderr
 		out, err := cmd.StdoutPipe()

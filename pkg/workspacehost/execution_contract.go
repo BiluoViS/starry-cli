@@ -142,3 +142,60 @@ func writeExecutionString(dst *bytes.Buffer, s string) {
 	}
 	dst.WriteByte('"')
 }
+
+// ComputeResumeFloor returns the exact retention catch-up boundary
+// (earliest_retained_seq - 1, saturating at 0) per ARCHITECTURE §6.2.
+func ComputeResumeFloor(earliestRetainedSeq uint64) uint64 {
+	if earliestRetainedSeq == 0 {
+		return 0
+	}
+	return earliestRetainedSeq - 1
+}
+
+// RequiresResync reports whether a cursor afterSeq falls strictly below resumeFloor.
+func RequiresResync(afterSeq, resumeFloor uint64) bool {
+	return afterSeq < resumeFloor
+}
+
+// GCProtected reports whether an admission state MUST NEVER be pruned by GC.
+func (s AdmissionState) GCProtected() bool {
+	return s == AdmissionStateProcessing || s == AdmissionStateUnknownOutcome
+}
+
+// IsSupportedPromptEstimator validates Engine Protocol V1 estimator IDs and rejects legacy image16384.
+func IsSupportedPromptEstimator(estimatorID string) bool {
+	return estimatorID == AgentPromptEstimatorID
+}
+
+// TwoPartyHandshake carries the client/engine handshake claims (ARCHITECTURE §6.1).
+type TwoPartyHandshake struct {
+	ProtocolVersion int
+	ContractDigest  string
+	Capabilities    []string
+	PromptEstimator string
+}
+
+// VerifyTwoPartyHandshake enforces fail-closed E15 validation before payload/model/write.
+func VerifyTwoPartyHandshake(client, engine TwoPartyHandshake, expectedDigest string) error {
+	if client.ProtocolVersion != AgentEngineProtocolVersion ||
+		engine.ProtocolVersion != AgentEngineProtocolVersion ||
+		client.ProtocolVersion != engine.ProtocolVersion {
+		return errors.New("protocol_version_mismatch")
+	}
+	if client.ContractDigest != expectedDigest || engine.ContractDigest != expectedDigest {
+		return errors.New("contract_digest_mismatch")
+	}
+	if !IsSupportedPromptEstimator(engine.PromptEstimator) {
+		return errors.New("unsupported_prompt_estimator")
+	}
+	avail := make(map[string]struct{}, len(engine.Capabilities))
+	for _, capName := range engine.Capabilities {
+		avail[capName] = struct{}{}
+	}
+	for _, req := range client.Capabilities {
+		if _, ok := avail[req]; !ok {
+			return errors.New("missing_capability: " + req)
+		}
+	}
+	return nil
+}

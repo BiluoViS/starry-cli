@@ -19,6 +19,7 @@ import (
 	"strings"
 
 	"github.com/allenvissong-source/starry-cli/pkg/transport"
+	"github.com/allenvissong-source/starry-cli/pkg/workspacehost"
 )
 
 type programFile struct {
@@ -62,14 +63,6 @@ func validLowerHex(s string, length int) bool {
 func verifyCompilerInventory(directory string, inventory programInventory, listed map[string]programFile) error {
 	const manifest = "workspace-compiler-ffi.json"
 	fail := errors.New("Workspace compiler receipt or library differs from inventory")
-	data, _ := inventory.Components["data"].(map[string]any)
-	if componentVersion(data["conversation"], 1) {
-		// Released v1.1.0 installations predate the native compiler receipt.
-		if inventory.Compiler != nil || listed[manifest].Path != "" {
-			return fail
-		}
-		return nil
-	}
 	name := map[string]string{"linux": "libstarry_prompt_compiler_ffi.so", "macos": "libstarry_prompt_compiler_ffi.dylib", "windows": "starry_prompt_compiler_ffi.dll"}[inventory.Platform]
 	lib := listed[name]
 	r := inventory.Compiler
@@ -96,6 +89,29 @@ type installedPrograms struct {
 	Digest    string `json:"programs_sha256"`
 }
 
+type packageTarget struct {
+	Platform     string
+	Architecture string
+	GOOS         string
+	GOARCH       string
+}
+
+func nativePackageTarget() packageTarget {
+	return packageTarget{
+		Platform:     nativePackagePlatform(),
+		Architecture: nativePackageArch(),
+		GOOS:         runtime.GOOS,
+		GOARCH:       runtime.GOARCH,
+	}
+}
+
+func (t packageTarget) programName(name string) string {
+	if t.Platform == "windows" {
+		return name + ".exe"
+	}
+	return name
+}
+
 func nativePackagePlatform() string {
 	if runtime.GOOS == "darwin" {
 		return "macos"
@@ -111,10 +127,7 @@ func nativePackageArch() string {
 }
 
 func programName(name string) string {
-	if runtime.GOOS == "windows" {
-		return name + ".exe"
-	}
-	return name
+	return nativePackageTarget().programName(name)
 }
 
 func jsonDigest(value any) string {
@@ -135,8 +148,12 @@ func validDigest(value string) bool {
 }
 
 func verifyNativeProgram(file string) error {
+	return verifyNativeProgramForTarget(file, nativePackageTarget())
+}
+
+func verifyNativeProgramForTarget(file string, target packageTarget) error {
 	fail := errors.New("workspace program has an incompatible native image")
-	switch runtime.GOOS {
+	switch target.GOOS {
 	case "darwin":
 		image, err := macho.Open(file)
 		if err != nil {
@@ -144,7 +161,7 @@ func verifyNativeProgram(file string) error {
 		}
 		defer image.Close()
 		expected := macho.CpuArm64
-		if runtime.GOARCH == "amd64" {
+		if target.GOARCH == "amd64" {
 			expected = macho.CpuAmd64
 		}
 		if image.Cpu != expected || image.Type != macho.TypeExec {
@@ -159,8 +176,10 @@ func verifyNativeProgram(file string) error {
 				return errors.New("Workspace executable depends on an unapproved external library")
 			}
 		}
-		if err := exec.Command("/usr/bin/codesign", "--verify", "--strict", file).Run(); err != nil {
-			return errors.New("Workspace executable signature verification failed")
+		if runtime.GOOS == "darwin" {
+			if err := exec.Command("/usr/bin/codesign", "--verify", "--strict", file).Run(); err != nil {
+				return errors.New("Workspace executable signature verification failed")
+			}
 		}
 	case "linux":
 		image, err := elf.Open(file)
@@ -169,7 +188,7 @@ func verifyNativeProgram(file string) error {
 		}
 		defer image.Close()
 		expected := elf.EM_AARCH64
-		if runtime.GOARCH == "amd64" {
+		if target.GOARCH == "amd64" {
 			expected = elf.EM_X86_64
 		}
 		if image.Machine != expected || image.Class != elf.ELFCLASS64 ||
@@ -183,7 +202,7 @@ func verifyNativeProgram(file string) error {
 		}
 		defer image.Close()
 		expected := uint16(pe.IMAGE_FILE_MACHINE_ARM64)
-		if runtime.GOARCH == "amd64" {
+		if target.GOARCH == "amd64" {
 			expected = pe.IMAGE_FILE_MACHINE_AMD64
 		}
 		if image.Machine != expected || image.Characteristics&pe.IMAGE_FILE_DLL != 0 {
@@ -198,6 +217,10 @@ func verifyNativeProgram(file string) error {
 // The trusted digest covers the complete inventory, including libraries,
 // notices, nested executables and immutable startup assets.
 func verifyProgramPackage(directory, pin string) (programInventory, error) {
+	return verifyProgramPackageForTarget(directory, pin, nativePackageTarget())
+}
+
+func verifyProgramPackageForTarget(directory, pin string, target packageTarget) (programInventory, error) {
 	var inventory programInventory
 	if !validDigest(pin) || !filepath.IsAbs(directory) || !plainPath(directory) || !safeHostTree(directory) {
 		return inventory, errors.New("provide a protected native package and trusted inventory digest")
@@ -205,11 +228,12 @@ func verifyProgramPackage(directory, pin string) (programInventory, error) {
 	raw, err := smallRegular(filepath.Join(directory, "workspace-programs.json"), 8<<20)
 	if err != nil || bytesDigest(raw) != pin || transport.DecodeInputBounded(raw, &inventory, 8<<20) != nil ||
 		inventory.Version != 1 || inventory.Release == "" || strings.ContainsAny(inventory.Release, "/\\:") ||
-		inventory.Platform != nativePackagePlatform() || inventory.Architecture != nativePackageArch() ||
+		inventory.Platform != target.Platform || inventory.Architecture != target.Architecture ||
 		!compatibleLibraryComponents(inventory.Components) || len(inventory.Files) == 0 || len(inventory.Files) > 50000 {
 		return inventory, errors.New("incomplete or incompatible Workspace program inventory")
 	}
 	listed := map[string]programFile{}
+	seenFolded := map[string]struct{}{}
 	var total int64
 	for _, entry := range inventory.Files {
 		relative := filepath.FromSlash(entry.Path)
@@ -219,20 +243,29 @@ func verifyProgramPackage(directory, pin string) (programInventory, error) {
 			!validDigest(entry.SHA256) || entry.Size < 0 || entry.Size > 2<<30 {
 			return inventory, errors.New("invalid Workspace inventory file")
 		}
+		name := strings.TrimSuffix(strings.ToLower(filepath.Base(relative)), ".notices")
+		retiredBase := strings.TrimSuffix(name, ".exe")
+		if retiredBase == "starry-workspace-migrate" || retiredBase == "starry-workspace-host" {
+			return inventory, errors.New("Workspace package includes a retired program")
+		}
+		folded := strings.ToLower(entry.Path)
 		if _, duplicate := listed[entry.Path]; duplicate {
+			return inventory, errors.New("duplicate Workspace inventory file")
+		}
+		if _, duplicate := seenFolded[folded]; duplicate {
 			return inventory, errors.New("duplicate Workspace inventory file")
 		}
 		total += entry.Size
 		if total > 4<<30 {
 			return inventory, errors.New("Workspace distribution exceeds size budget")
 		}
-		target := filepath.Join(directory, relative)
-		st, err := os.Lstat(target)
-		if err != nil || !st.Mode().IsRegular() || st.Size() != entry.Size || !safeHostTree(target) ||
-			(entry.Executable && runtime.GOOS != "windows" && st.Mode().Perm()&0111 == 0) {
+		fullPath := filepath.Join(directory, relative)
+		st, err := os.Lstat(fullPath)
+		if err != nil || !st.Mode().IsRegular() || st.Size() != entry.Size || !safeHostTree(fullPath) ||
+			(entry.Executable && target.GOOS != "windows" && runtime.GOOS != "windows" && st.Mode().Perm()&0111 == 0) {
 			return inventory, errors.New("Workspace inventory file is missing, redirected or unprotected")
 		}
-		file, err := os.Open(target)
+		file, err := os.Open(fullPath)
 		if err != nil {
 			return inventory, errors.New("Workspace inventory file unavailable")
 		}
@@ -243,11 +276,12 @@ func verifyProgramPackage(directory, pin string) (programInventory, error) {
 			return inventory, errors.New("Workspace inventory file digest mismatch")
 		}
 		if entry.Executable {
-			if err := verifyNativeProgram(target); err != nil {
+			if err := verifyNativeProgramForTarget(fullPath, target); err != nil {
 				return inventory, err
 			}
 		}
 		listed[entry.Path] = entry
+		seenFolded[folded] = struct{}{}
 	}
 	err = filepath.WalkDir(directory, func(p string, entry os.DirEntry, walkErr error) error {
 		if walkErr != nil || entry.Type()&os.ModeSymlink != 0 {
@@ -269,48 +303,42 @@ func verifyProgramPackage(directory, pin string) (programInventory, error) {
 	if err != nil {
 		return inventory, err
 	}
-	for _, name := range []string{"starry-workspace-host", "starry-host-desktop", "starry-workspace-migrate"} {
-		if entry, ok := listed[programName(name)]; !ok || !entry.Executable || entry.Size == 0 {
-			return inventory, errors.New("Workspace package lacks a required service component")
-		}
+	if err := verifySQLiteProgram(inventory.Platform, listed); err != nil {
+		return inventory, err
 	}
-	for _, name := range []string{"starry-cli", "starry-format-host", "starry-forge"} {
-		path := "components/" + inventory.Release + "/bin/" + programName(name)
-		if entry, ok := listed[path]; !ok || !entry.Executable || entry.Size == 0 {
-			return inventory, errors.New("Workspace package lacks its complete CLI components")
-		}
+	if !isV1RustHostInventory(inventory) {
+		return inventory, errors.New("Workspace package must use V1 starry-engine-v1 components")
 	}
-	library := ""
-	if runtime.GOOS == "windows" {
-		library = "sqlite3.dll"
-	} else if runtime.GOOS == "linux" {
-		library = "lib/libsqlite3.so"
+	return inventory, verifyV1ProgramsForTarget(directory, inventory, listed, target)
+}
+
+func isV1RustHostInventory(inventory programInventory) bool {
+	return compatibleV1EngineComponents(inventory.Components)
+}
+
+// compatibleV1EngineComponents verifies the S1-Cutover two-party Rust Engine
+// component contract (E15) without requiring the retired legacy `service` entry.
+func compatibleV1EngineComponents(components map[string]any) bool {
+	if len(components) != 3 {
+		return false
 	}
-	if library != "" {
-		if entry, ok := listed[library]; !ok || entry.Size == 0 {
-			return inventory, errors.New("Workspace package lacks its explicit SQLite library")
-		}
+	engine, ok := components["engine"].(map[string]any)
+	if !ok || engine["protocol"] != "starry-engine-v1" ||
+		!componentVersion(engine["protocol_version"], workspacehost.AgentEngineProtocolVersion) ||
+		engine["contract_digest"] != workspacehost.AgentCatalogDigest ||
+		engine["prompt_estimator"] != workspacehost.AgentPromptEstimatorID {
+		return false
 	}
-	return inventory, verifyCompilerInventory(directory, inventory, listed)
+	rust, ok := components["rust"].(map[string]any)
+	if !ok || rust["package"] != "starry-host-desktop" || rust["preview_package"] != "starry-prompt-preview" || rust["bundled_sqlite"] != true {
+		return false
+	}
+	build, _ := rust["native_compiler"].(string)
+	return validLowerHex(build, 16)
 }
 
 func compatibleLibraryComponents(components map[string]any) bool {
-	service, ok := components["service"].(map[string]any)
-	if !ok || service["protocol"] != "starry-workspace" || !componentVersion(service["version"], 1) {
-		return false
-	}
-	data, ok := components["data"].(map[string]any)
-	if !ok || len(data) != 4 || !componentVersion(data["workspace"], 1) || !componentVersion(data["resource_envelope"], 1) {
-		return false
-	}
-	if componentVersion(data["conversation"], 1) && componentVersion(data["authoring"], 2) {
-		return true
-	}
-	agent, _ := components["agent"].(map[string]any)
-	rust, _ := components["rust"].(map[string]any)
-	build, _ := rust["native_compiler"].(string)
-	return componentVersion(data["conversation"], 2) && componentVersion(data["authoring"], 4) &&
-		componentVersion(agent["layout"], 2) && validLowerHex(build, 16)
+	return compatibleV1EngineComponents(components)
 }
 
 func componentVersion(value any, version int) bool {
@@ -352,6 +380,11 @@ func writePrivateJSON(target string, value any) error {
 		return errors.New("cannot stage protected file")
 	}
 	defer os.Remove(file.Name())
+	// Apply owner-only permissions / protected Windows DACL BEFORE writing bytes.
+	if err = protectPrivateFile(file.Name()); err != nil {
+		_ = file.Close()
+		return errors.New("cannot protect staged file")
+	}
 	if _, err = file.Write(raw); err == nil {
 		err = file.Sync()
 	}
@@ -359,7 +392,7 @@ func writePrivateJSON(target string, value any) error {
 	if err != nil || closeErr != nil {
 		return errors.New("cannot persist protected file")
 	}
-	if err = os.Rename(file.Name(), target); err != nil {
+	if err = replacePrivateFile(file.Name(), target); err != nil {
 		return errors.New("cannot publish protected file")
 	}
 	return syncProgramDirectory(filepath.Dir(target))
@@ -473,12 +506,20 @@ func installProgramPackage(ctx context.Context, source, pin, directory string, a
 }
 
 func activeProgramPackage(directory string) (installedPrograms, error) {
+	active, _, err := verifiedActivePrograms(directory, "")
+	return active, err
+}
+
+func verifiedActivePrograms(directory, pin string) (installedPrograms, programInventory, error) {
 	var active installedPrograms
 	raw, err := smallRegular(filepath.Join(directory, "active.json"), 4096)
 	if err != nil || transport.DecodeInput(raw, &active) != nil || !validDigest(active.Digest) ||
 		active.Directory != filepath.Join(directory, active.Digest) {
-		return active, deviceFailure("host_not_installed", "Host is not installed; run device host-install")
+		return active, programInventory{}, deviceFailure("host_not_installed", "Host is not installed; run device host-install")
 	}
-	_, err = verifyProgramPackage(active.Directory, active.Digest)
-	return active, err
+	if pin != "" && pin != active.Digest {
+		return active, programInventory{}, errors.New("active package does not match the requested inventory")
+	}
+	inventory, err := verifyProgramPackage(active.Directory, active.Digest)
+	return active, inventory, err
 }

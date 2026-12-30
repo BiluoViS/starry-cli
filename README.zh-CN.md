@@ -25,9 +25,9 @@ starry-cli --help
 
 macOS/Linux 使用独立 CLI 安装已备齐的完整 Workspace 分发包：`device host-install --package 完整包绝对目录 --programs-sha256 可信清单摘要`。从可信发行校验取得 `workspace-programs.json` 的 SHA-256。CLI 校验全部清单文件、嵌套程序和动态库，流式复制到用户配置目录的 `starry-workspace/programs`，通过受保护的活动指针选择版本；也可显式指定 `--program-directory`。源包不必留在原位置。
 
-`device host-start --workspace 私有绝对目录` 启动或复用共享服务。目录须为 0700 空目录或已提交的 Host 工作区；显式 `--create` 可在私有父目录下创建指定的新根，不迁移旧库。默认服务独立于终端，关闭 CLI 不停服；`--foreground` 为诊断模式。省略 `--port` 时端口可在重启后变化，`device host-discover --workspace 同一目录` 根据受保护的公开定位文件、实际程序镜像及 HTTP 启动代次核验当前地址，不输出授权。完整包里的 CLI 也可用 `--programs-sha256` 直接启动该包。
+`device host-start --workspace 私有绝对目录` 启动或复用共享服务。V1 首次启动使用权限为 0700 的新空目录，重启沿用本版目录。显式 `--create` 可在私有父目录下创建新根。V1 拒绝旧 Host 布局和跨代升级。默认服务独立于终端，关闭 CLI 不停服；`--foreground` 为诊断模式。省略 `--port` 时端口可在重启后变化，`device host-discover --workspace 同一目录` 根据受保护的公开定位文件、实际程序镜像及 HTTP 启动代次核验当前地址，不输出授权。完整包里的 CLI 也可用 `--programs-sha256` 直接启动该包。
 
-无界面配对时在启动命令附加 `--edition-pairing-file 新文件绝对路径`，父目录须受保护且无符号链接。第二个 macOS/Linux 终端执行 `device pair --invite-file 私有邀请绝对路径 --grant-file 新授权文件绝对路径`。不要粘贴、输出或转发一次性票据或 grant；CLI 不读取管理 discovery 回执，也不覆盖已有文件。
+仅独立 Dart Host 支持在无界面配对时附加 `--edition-pairing-file 新文件绝对路径`，父目录须受保护且无符号链接。第二个 macOS/Linux 终端执行 `device pair --invite-file 私有邀请绝对路径 --grant-file 新授权文件绝对路径`。不要粘贴、输出或转发一次性票据或 grant；CLI 不读取管理 discovery 回执，也不覆盖已有文件。
 
 本机管理配对使用 `device local-pair --workspace-root 同一目录 --ticket-file 该目录/runtime/admin-pairing-ticket --credential-file 新文件绝对路径`。票据由 Host 创建，CLI 私下读取；新文件保存绑定库身份和批准 scope 的可撤销客户端登记。普通写入可改用 `runtime/pairing-ticket`。后续本地操作用 `--workspace-root` 和 `--credential-file` 替代地址、身份和 grant 参数，每次在本机续接，不因超过 30 天会话窗口要求云登录。`local-renew` 显式检查续接；管理员可用 `local-revoke --client-id ID` 撤销登记。
 
