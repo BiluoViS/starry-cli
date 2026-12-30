@@ -11,7 +11,10 @@ import (
 )
 
 func TestDevicePreviewOfflineIsMetadataOnly(t *testing.T) {
-	dir := t.TempDir()
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
 	input := filepath.Join(dir, "local.starry")
 	if err := os.WriteFile(input, []byte("abc"), 0600); err != nil {
 		t.Fatal(err)

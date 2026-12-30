@@ -16,7 +16,12 @@ macOS/Linux 执行 `tar -xzf <发行包>`；Windows 执行 `tar -xf <发行包>`
    四者可独立安装并共用 CLI 和凭证。独立 Skills ZIP 提供相同目录内容。
 3. 运行 `starry-cli --version` 核对包内 release-manifest.json，再运行 `--help` 确认 CLI 可用。
 
-安装或重启使用布局 2 的 Workspace Host 时，`--version` 输出应包含
+完整的两方 V1 工作区包包含 Rust Host、Library Sidecar、DSH Gateway、CLI、
+格式工具、Forge 和独立预览程序。安装时须验证清单摘要、程序、许可、
+编译器动态库及回执。Windows 和 Linux 的 Dart 组件还依赖包内 SQLite。
+首次启动选择新的私有空目录，后续重启和恢复使用本版工作区及备份。
+
+独立 Dart Host 使用布局 2 时，`--version` 输出应包含
 `workspaceHostLayout: 2` 和 `workspaceCompilerReceiptAbi: 1`。CLI 会校验
 安装包的编译器收据和动态库；升级 CLI 本身不迁移工作区。
 

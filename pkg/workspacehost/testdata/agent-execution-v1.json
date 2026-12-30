@@ -1,7 +1,7 @@
 {
-  "catalog_digest": "f166ccfe48808e980d25127f0473444323f4883c81c58903bd7f2125f1b5f71c",
+  "catalog_digest": "fa54263d29adc322bcc76679dd4a91aeebae789af1dcf63438c6f919f0d36629",
   "components": {
-    "catalog_digest": "f166ccfe48808e980d25127f0473444323f4883c81c58903bd7f2125f1b5f71c",
+    "catalog_digest": "fa54263d29adc322bcc76679dd4a91aeebae789af1dcf63438c6f919f0d36629",
     "contract": 2,
     "execution": 3,
     "isolation": 2,
@@ -262,6 +262,16 @@
     },
     {
       "allowed_in_plan": false,
+      "description": "Record authoritative fact, evidence or risk and unlock conflict scope without auto re-dispatch.",
+      "display_key": "agent.operation.operation.reconcile",
+      "exposure": "owner",
+      "id": "operation.reconcile",
+      "name": "reconcile_operation",
+      "requires_mount": false,
+      "rust_tag": "ReconcileOperation"
+    },
+    {
+      "allowed_in_plan": false,
       "description": "Update the task checklist with pending, in_progress or completed steps. Wait for the saved result.",
       "display_key": "agent.operation.plan.update",
       "exposure": "model",
@@ -279,6 +289,16 @@
       "name": "run_command",
       "requires_mount": true,
       "rust_tag": "Execute"
+    },
+    {
+      "allowed_in_plan": false,
+      "description": "Converge an unknown_outcome run with authoritative audit facts without auto re-dispatch.",
+      "display_key": "agent.operation.run.reconcile",
+      "exposure": "owner",
+      "id": "run.reconcile",
+      "name": "reconcile_run",
+      "requires_mount": false,
+      "rust_tag": "ReconcileRun"
     },
     {
       "allowed_in_plan": true,
@@ -324,7 +344,7 @@
         "destination": null,
         "executor": {
           "capabilities_revision": 2,
-          "catalog_digest": "f166ccfe48808e980d25127f0473444323f4883c81c58903bd7f2125f1b5f71c",
+          "catalog_digest": "fa54263d29adc322bcc76679dd4a91aeebae789af1dcf63438c6f919f0d36629",
           "contract_version": 2,
           "execution_version": 3,
           "executor_id": "node",
@@ -415,9 +435,9 @@
         "binding_revision": 1,
         "can_admit": false,
         "capabilities_revision": 2,
-        "catalog_digest": "f166ccfe48808e980d25127f0473444323f4883c81c58903bd7f2125f1b5f71c",
+        "catalog_digest": "fa54263d29adc322bcc76679dd4a91aeebae789af1dcf63438c6f919f0d36629",
         "context_digest": "c8417ef739d4c04cd30976b9985d78999c129b4b8c588e01871349bed5bf593b",
-        "decision_id": "3d19381c189c5d34a6a26a136e23ad5b6bf256766ad47015a5d67495b2e462bf",
+        "decision_id": "8ef0139cf2d82c17552d3d2c4fb246fae49cc6aed2ced42da50ffa66428a49c0",
         "executor_id": "node",
         "generation": 4,
         "operations": {
@@ -459,7 +479,7 @@
         "destination": null,
         "executor": {
           "capabilities_revision": 2,
-          "catalog_digest": "f166ccfe48808e980d25127f0473444323f4883c81c58903bd7f2125f1b5f71c",
+          "catalog_digest": "fa54263d29adc322bcc76679dd4a91aeebae789af1dcf63438c6f919f0d36629",
           "contract_version": 2,
           "execution_version": 3,
           "executor_id": "node",
@@ -533,9 +553,9 @@
         "binding_revision": 0,
         "can_admit": false,
         "capabilities_revision": 2,
-        "catalog_digest": "f166ccfe48808e980d25127f0473444323f4883c81c58903bd7f2125f1b5f71c",
+        "catalog_digest": "fa54263d29adc322bcc76679dd4a91aeebae789af1dcf63438c6f919f0d36629",
         "context_digest": "f32e19d8cfc72a7dae83d17aab55eaf5078fd511254cfa2f21c9861e39a25754",
-        "decision_id": "87ad6b94ee50fa8046855dcadbfa2ba6fdf2edcd0f4c832d74686201c033929a",
+        "decision_id": "88292ed6af9a49460a6db13a6e19e6c7d5c85f0cd8b9f13f12aaae2a136b52b8",
         "executor_id": "node",
         "generation": 4,
         "operations": {
@@ -577,7 +597,7 @@
         "destination": null,
         "executor": {
           "capabilities_revision": 2,
-          "catalog_digest": "f166ccfe48808e980d25127f0473444323f4883c81c58903bd7f2125f1b5f71c",
+          "catalog_digest": "fa54263d29adc322bcc76679dd4a91aeebae789af1dcf63438c6f919f0d36629",
           "contract_version": 2,
           "execution_version": 3,
           "executor_id": "node",
@@ -635,9 +655,9 @@
         "binding_revision": 1,
         "can_admit": false,
         "capabilities_revision": 2,
-        "catalog_digest": "f166ccfe48808e980d25127f0473444323f4883c81c58903bd7f2125f1b5f71c",
+        "catalog_digest": "fa54263d29adc322bcc76679dd4a91aeebae789af1dcf63438c6f919f0d36629",
         "context_digest": "ee4429eb4398ff6bc64eb7fa1f7f1a73cc0561d91ef8c7791605fe5bbcf7f9d2",
-        "decision_id": "2b1ddb3238d404ee485e4e60b3c4bca831494f8e629e993e5a4f48c71c922ffd",
+        "decision_id": "0c4c4979d7e820f842668205a789ef514d7a93b08cc0b2766b7764a695cbb209",
         "executor_id": "node",
         "generation": 4,
         "operations": {
@@ -679,7 +699,7 @@
         "destination": null,
         "executor": {
           "capabilities_revision": 2,
-          "catalog_digest": "f166ccfe48808e980d25127f0473444323f4883c81c58903bd7f2125f1b5f71c",
+          "catalog_digest": "fa54263d29adc322bcc76679dd4a91aeebae789af1dcf63438c6f919f0d36629",
           "contract_version": 2,
           "execution_version": 3,
           "executor_id": "node",
@@ -770,9 +790,9 @@
         "binding_revision": 1,
         "can_admit": true,
         "capabilities_revision": 2,
-        "catalog_digest": "f166ccfe48808e980d25127f0473444323f4883c81c58903bd7f2125f1b5f71c",
+        "catalog_digest": "fa54263d29adc322bcc76679dd4a91aeebae789af1dcf63438c6f919f0d36629",
         "context_digest": "ee4429eb4398ff6bc64eb7fa1f7f1a73cc0561d91ef8c7791605fe5bbcf7f9d2",
-        "decision_id": "2e18a5aafd3d1860be6691400c471e19147e102c83e3fd60f8b542d001221655",
+        "decision_id": "00a4f5cef61fb7f1223d3dc4d84c06177f2a0d454e1c9eb6cb447150dcc3cdf7",
         "executor_id": "node",
         "generation": 4,
         "operations": {
@@ -938,8 +958,117 @@
       "ask",
       "update_plan",
       "stage",
-      "publish"
+      "publish",
+      "reconcile"
     ],
+    "engine_protocol": {
+      "admission_dispositions": [
+        "acquired",
+        "in_progress",
+        "replay",
+        "conflict",
+        "pruned_tombstone"
+      ],
+      "admission_key": [
+        "principal_id",
+        "operation_kind",
+        "operation_id"
+      ],
+      "admission_states": [
+        "processing",
+        "succeeded",
+        "failed_final",
+        "retryable",
+        "unknown_outcome"
+      ],
+      "contract_layers": [
+        "engine_protocol",
+        "capability_contract",
+        "storage_schema",
+        "distribution_manifest"
+      ],
+      "default_bounded_image_tokens": 765,
+      "error_envelope": [
+        "code",
+        "message",
+        "retryable",
+        "side_effect_uncertain",
+        "request_id"
+      ],
+      "event_page": [
+        "authority_id",
+        "stream_id",
+        "resume_floor",
+        "latest_seq",
+        "events",
+        "next_cursor"
+      ],
+      "event_snapshot": [
+        "authority_id",
+        "stream_id",
+        "snapshot_seq",
+        "resume_floor",
+        "events"
+      ],
+      "handshake_request": [
+        "protocol_version",
+        "contract_digest",
+        "required_capabilities"
+      ],
+      "handshake_response": [
+        "protocol_version",
+        "contract_digest",
+        "available_capabilities",
+        "prompt_estimator"
+      ],
+      "outcome_classes": [
+        "confirmed_not_dispatched",
+        "confirmed_succeeded",
+        "confirmed_failed_no_effect",
+        "dispatched_unknown_outcome",
+        "effect_applied_output_corrupted",
+        "prior_writer_uncertain"
+      ],
+      "prompt_estimator": "starry_hybrid_anchor_v2",
+      "protocol_version": 1,
+      "reconcile_actions": [
+        "record_fact",
+        "attach_evidence",
+        "mark_risk",
+        "unlock_conflict_lock"
+      ],
+      "resync_reasons": [
+        "cursor_below_resume_floor",
+        "stream_rotated",
+        "authority_mismatch",
+        "scope_mismatch"
+      ],
+      "resync_required": [
+        "authority_id",
+        "stream_id",
+        "resume_floor",
+        "latest_seq",
+        "reason"
+      ],
+      "run_statuses": [
+        "queued",
+        "running",
+        "waiting_interaction",
+        "finalizing",
+        "completed",
+        "failed",
+        "cancelled",
+        "interrupted",
+        "unknown_outcome"
+      ],
+      "subscription_cursor": [
+        "workspace_id",
+        "authority_id",
+        "stream_id",
+        "scope",
+        "after_seq"
+      ]
+    },
     "errors": [
       "invalid_arguments",
       "missing_binding",
@@ -3022,6 +3151,152 @@
         "cancel": "settle_only",
         "claims": "none",
         "effects": [
+          "reconcile"
+        ],
+        "executor_requirements": [],
+        "exposure": "owner",
+        "id": "operation.reconcile",
+        "input": {
+          "additionalProperties": false,
+          "properties": {
+            "action": {
+              "enum": [
+                "record_fact",
+                "attach_evidence",
+                "mark_risk",
+                "unlock_conflict_lock"
+              ],
+              "type": "string"
+            },
+            "audit_id": {
+              "maxLength": 512,
+              "minLength": 1,
+              "type": "string"
+            },
+            "authority_id": {
+              "maxLength": 512,
+              "minLength": 1,
+              "type": "string"
+            },
+            "call_id": {
+              "maxLength": 512,
+              "minLength": 1,
+              "type": "string"
+            },
+            "evidence_json": {
+              "type": "object"
+            },
+            "expected_state_revision": {
+              "maximum": 9007199254740991,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "fact_summary": {
+              "maxLength": 4096,
+              "minLength": 1,
+              "type": "string"
+            },
+            "recorded_outcome_class": {
+              "enum": [
+                "confirmed_not_dispatched",
+                "confirmed_succeeded",
+                "confirmed_failed_no_effect",
+                "dispatched_unknown_outcome",
+                "effect_applied_output_corrupted",
+                "prior_writer_uncertain"
+              ],
+              "type": "string"
+            },
+            "risk_note": {
+              "maxLength": 4096,
+              "minLength": 1,
+              "type": "string"
+            },
+            "run_id": {
+              "maxLength": 512,
+              "minLength": 1,
+              "type": "string"
+            },
+            "step_key": {
+              "maxLength": 512,
+              "minLength": 1,
+              "type": "string"
+            },
+            "unlock_conflict_lock": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "authority_id",
+            "run_id",
+            "call_id",
+            "step_key",
+            "expected_state_revision",
+            "action",
+            "recorded_outcome_class",
+            "fact_summary",
+            "unlock_conflict_lock",
+            "audit_id"
+          ],
+          "type": "object"
+        },
+        "limits": {
+          "deadline_seconds": 300,
+          "request_bytes": 1048576,
+          "result_bytes": 1048576
+        },
+        "model_name": "reconcile_operation",
+        "output": {
+          "additionalProperties": false,
+          "properties": {
+            "audit_id": {
+              "maxLength": 512,
+              "minLength": 1,
+              "type": "string"
+            },
+            "conflict_unlocked": {
+              "type": "boolean"
+            },
+            "linked_new_operation_required": {
+              "enum": [
+                true
+              ],
+              "type": "boolean"
+            },
+            "new_state_revision": {
+              "maximum": 9007199254740991,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "re_dispatched": {
+              "enum": [
+                false
+              ],
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "re_dispatched",
+            "linked_new_operation_required",
+            "conflict_unlocked",
+            "new_state_revision",
+            "audit_id"
+          ],
+          "type": "object"
+        },
+        "preview": false,
+        "redaction": "metadata",
+        "required_grants": [
+          "reconcile"
+        ],
+        "retry_class": "query_original",
+        "schema_revision": 1,
+        "undo": false
+      },
+      {
+        "cancel": "settle_only",
+        "claims": "none",
+        "effects": [
           "update_plan"
         ],
         "executor_requirements": [
@@ -3198,6 +3473,118 @@
         "redaction": "command",
         "required_grants": [
           "execute"
+        ],
+        "retry_class": "query_original",
+        "schema_revision": 1,
+        "undo": false
+      },
+      {
+        "cancel": "settle_only",
+        "claims": "none",
+        "effects": [
+          "reconcile"
+        ],
+        "executor_requirements": [],
+        "exposure": "owner",
+        "id": "run.reconcile",
+        "input": {
+          "additionalProperties": false,
+          "properties": {
+            "audit_id": {
+              "maxLength": 512,
+              "minLength": 1,
+              "type": "string"
+            },
+            "evidence_json": {
+              "type": "object"
+            },
+            "expected_state_revision": {
+              "maximum": 9007199254740991,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "fact_summary": {
+              "maxLength": 4096,
+              "minLength": 1,
+              "type": "string"
+            },
+            "run_id": {
+              "maxLength": 512,
+              "minLength": 1,
+              "type": "string"
+            },
+            "target_status": {
+              "enum": [
+                "interrupted",
+                "cancelled",
+                "completed"
+              ],
+              "type": "string"
+            },
+            "workspace_id": {
+              "maxLength": 512,
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          "required": [
+            "workspace_id",
+            "run_id",
+            "expected_state_revision",
+            "target_status",
+            "fact_summary",
+            "audit_id"
+          ],
+          "type": "object"
+        },
+        "limits": {
+          "deadline_seconds": 300,
+          "request_bytes": 1048576,
+          "result_bytes": 1048576
+        },
+        "model_name": "reconcile_run",
+        "output": {
+          "additionalProperties": false,
+          "properties": {
+            "audit_id": {
+              "maxLength": 512,
+              "minLength": 1,
+              "type": "string"
+            },
+            "conflict_unlocked": {
+              "type": "boolean"
+            },
+            "linked_new_operation_required": {
+              "enum": [
+                true
+              ],
+              "type": "boolean"
+            },
+            "new_state_revision": {
+              "maximum": 9007199254740991,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "re_dispatched": {
+              "enum": [
+                false
+              ],
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "re_dispatched",
+            "linked_new_operation_required",
+            "conflict_unlocked",
+            "new_state_revision",
+            "audit_id"
+          ],
+          "type": "object"
+        },
+        "preview": false,
+        "redaction": "metadata",
+        "required_grants": [
+          "reconcile"
         ],
         "retry_class": "query_original",
         "schema_revision": 1,
@@ -3432,7 +3819,8 @@
       "run_scripts",
       "save_state",
       "edit_copy",
-      "send_diagnostics"
+      "send_diagnostics",
+      "reconcile"
     ],
     "policy": 2,
     "profiles": {

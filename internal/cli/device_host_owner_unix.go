@@ -8,6 +8,18 @@ import (
 	"syscall"
 )
 
+func protectPrivateFile(path string) error {
+	return os.Chmod(path, 0600)
+}
+
+func replacePrivateFile(src, dst string) error {
+	return os.Rename(src, dst)
+}
+
+func verifyTrustedProgramHandle(_ *os.File, info os.FileInfo) bool {
+	return info.Mode().IsRegular() && info.Mode().Perm()&0077 == 0
+}
+
 func privateHostPath(path string) bool {
 	info, err := os.Lstat(path)
 	return err == nil && info.Mode().Perm()&0077 == 0 && safeHostTree(path)

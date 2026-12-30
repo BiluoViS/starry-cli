@@ -53,10 +53,7 @@ func TestLocalPairReleasesDestinationWhenHostRejectsTicket(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	components := map[string]any{
-		"service": map[string]any{"protocol": "starry-workspace", "version": 1},
-		"data":    map[string]any{"workspace": 1, "conversation": 1, "authoring": 2, "resource_envelope": 1},
-	}
+	components := testV1EngineComponents()
 	encoded, err := json.Marshal(components)
 	if err != nil {
 		t.Fatal(err)

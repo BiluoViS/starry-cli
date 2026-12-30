@@ -16,7 +16,7 @@ import (
 // operations. A prepared distribution can replace the inert companion fixtures.
 func TestFixedContentCLIBackupRestoreAgainstAOT(t *testing.T) {
 	skipUnlessUnix(t)
-	packageSource, packageDigest, cli := realCLITestDistribution(t)
+	packageSource, packageDigest, cli, v1 := realCLITestDistribution(t)
 	temporary, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -28,8 +28,10 @@ func TestFixedContentCLIBackupRestoreAgainstAOT(t *testing.T) {
 		t.Helper()
 		commandContext, commandCancel := context.WithTimeout(context.Background(), 45*time.Second)
 		defer commandCancel()
-		cmd := exec.CommandContext(commandContext, cli, append([]string{"device"}, args...)...)
-		cmd.Env = []string{"HOME=" + temporary, "PATH=/usr/bin:/bin"}
+		cmd, setupErr := isolatedDeviceCommand(commandContext, temporary, cli, append([]string{"device"}, args...)...)
+		if setupErr != nil {
+			t.Fatal(setupErr)
+		}
 		raw, err := cmd.CombinedOutput()
 		if err != nil {
 			t.Fatalf("real CLI %s failed: %v %s", args[0], err, raw)
@@ -44,9 +46,12 @@ func TestFixedContentCLIBackupRestoreAgainstAOT(t *testing.T) {
 		return result
 	}
 	programs := filepath.Join(temporary, "programs")
-	run("host-install", "--package", packageSource, "--programs-sha256", packageDigest, "--program-directory", programs)
+	installed := run("host-install", "--package", packageSource, "--programs-sha256", packageDigest, "--program-directory", programs)
 	roots := []string{filepath.Join(temporary, "source"), filepath.Join(temporary, "restored")}
 	credentials := []string{filepath.Join(temporary, "source-client.json"), filepath.Join(temporary, "target-client.json")}
+	for _, root := range roots {
+		reapTestOwner(t, temporary, root)
+	}
 	live := map[string]*map[string]any{}
 	start := func(root, editionTicket string) func() {
 		t.Helper()
@@ -75,6 +80,11 @@ func TestFixedContentCLIBackupRestoreAgainstAOT(t *testing.T) {
 			if stopped {
 				return
 			}
+			if v1 {
+				run("host-stop", "--workspace", root)
+				stopped = true
+				return
+			}
 			if _, err := os.Stat(credential); os.IsNotExist(err) {
 				run("local-pair", "--workspace-root", root, "--credential-file", credential,
 					"--ticket-file", filepath.Join(root, "runtime", "admin-pairing-ticket"))
@@ -83,6 +93,9 @@ func TestFixedContentCLIBackupRestoreAgainstAOT(t *testing.T) {
 			stopped = true
 		}
 		t.Cleanup(stop)
+		if v1 {
+			return stop
+		}
 		if _, err := os.Stat(credential); os.IsNotExist(err) {
 			run("local-pair", "--workspace-root", root, "--credential-file", credential,
 				"--ticket-file", filepath.Join(root, "runtime", "admin-pairing-ticket"))
@@ -90,6 +103,15 @@ func TestFixedContentCLIBackupRestoreAgainstAOT(t *testing.T) {
 		return stop
 	}
 	stopSource := start(roots[0], "")
+	if v1 {
+		result, _ := installed["programs"].(map[string]any)
+		directory, _ := result["directory"].(string)
+		if directory != filepath.Join(programs, packageDigest) {
+			t.Fatal("unexpected installed package path")
+		}
+		v1BackupRoundTrip(t, temporary, directory, roots, start, stopSource)
+		return
+	}
 	stopTarget := start(roots[1], "")
 	local := func(index int, action string, options ...string) map[string]any {
 		t.Helper()
@@ -130,7 +152,8 @@ func TestFixedContentCLIBackupRestoreAgainstAOT(t *testing.T) {
 		"--instance", cfg.InstanceID, "--components", cfg.ComponentsDigest, "--grant-file", draftGrant,
 		"--library-key", cap.LibraryKey, "--generation", strconv.FormatInt(cap.Generation, 10),
 		"--target-revision", strconv.FormatInt(cap.Revision, 10), "--sha256", bytesDigest(sourceBytes),
-		"--size", strconv.Itoa(len(sourceBytes)), "--confirm-device-import", "--type", "character", "--format", "json",
+		"--size", strconv.Itoa(len(sourceBytes)), "--confirm-device-import", "--include-embedded-worldbooks",
+		"--type", "character", "--format", "json",
 		"--input", source, "--operation-id", "import-A")
 	role, ok := imported["id"].(string)
 	if !ok {
@@ -156,11 +179,11 @@ func TestFixedContentCLIBackupRestoreAgainstAOT(t *testing.T) {
 		if distribution == "" || pin == packageDigest {
 			t.Fatal("upgrade requires two distinct full distributions")
 		}
-		priorHost, err := os.ReadFile(filepath.Join(distribution, programName("starry-workspace-host")))
+		priorHost, err := os.ReadFile(filepath.Join(distribution, programName("starry-host-desktop")))
 		if err != nil {
 			t.Fatal(err)
 		}
-		nextHost, err := os.ReadFile(filepath.Join(upgrade, programName("starry-workspace-host")))
+		nextHost, err := os.ReadFile(filepath.Join(upgrade, programName("starry-host-desktop")))
 		if err != nil || bytesDigest(priorHost) == bytesDigest(nextHost) {
 			t.Fatal("upgrade requires a different compatible Host image", err)
 		}
@@ -215,12 +238,21 @@ func TestFixedContentCLIBackupRestoreAgainstAOT(t *testing.T) {
 		local(1, "local-reader-invite", "--output", liveTicket)
 		nodeContext, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
-		check := exec.CommandContext(nodeContext, "node", "--test", "--test-name-pattern",
+		node, err := exec.LookPath("node")
+		if err != nil {
+			t.Fatal(err)
+		}
+		check, err := isolatedDeviceCommand(nodeContext, temporary, node, "--test", "--test-reporter=tap", "--test-name-pattern",
 			"durable restored edition from a cold AOT Host", "test/installed-role-core.test.mjs")
+		if err != nil {
+			t.Fatal(err)
+		}
 		check.Dir = consumer
-		check.Env = append(os.Environ(), "STARRY_DSH_AOT_TICKET_FILE="+liveTicket, "STARRY_DSH_AOT_EDITION="+restoredID)
+		check.Env = append(check.Env, "STARRY_DSH_AOT_TICKET_FILE="+liveTicket, "STARRY_DSH_AOT_EDITION="+restoredID)
 		if raw, err := check.CombinedOutput(); err != nil {
 			t.Fatalf("cold AOT role Worker check failed: %v\n%s", err, raw)
+		} else if !strings.Contains(strings.ReplaceAll(string(raw), "\r\n", "\n"), "\n# pass 1\n") {
+			t.Fatalf("expected one passing cold AOT role Worker test:\n%s", raw)
 		} else {
 			t.Logf("cold AOT role Worker:\n%s", raw)
 		}
