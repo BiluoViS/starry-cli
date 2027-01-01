@@ -14,10 +14,10 @@ func TestResourceWatchLiveGrantAndDomainIsolation(t *testing.T) {
 	polls, exchanges, events := 0, 0, 0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		polls++
-		if r.URL.Path != "/api/v1/reading/assets/inbox" {
+		if r.URL.Path != "/api/v1/inbox/unread-count" {
 			t.Error("wrong inbox")
 		}
-		json.NewEncoder(w).Encode(map[string]any{"success": true, "data": map[string]any{"cursor": "state"}})
+		json.NewEncoder(w).Encode(map[string]any{"unreadCount": 1, "revision": 1})
 	}))
 	defer server.Close()
 	client, _ := NewClient(Config{BackendURL: server.URL})

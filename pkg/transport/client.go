@@ -179,6 +179,11 @@ func (b *Client) Request(ctx context.Context, method, path, token string, body a
 	return b.RequestWithKey(ctx, method, path, token, "", body)
 }
 
+func (b *Client) RequestRaw(ctx context.Context, method, path, token string, body any) (json.RawMessage, error) {
+	result, err := b.DoRaw(ctx, method, path, token, "", body)
+	return result.Data, err
+}
+
 func (b *Client) RequestWithKey(ctx context.Context, method, path, token, requestKey string, body any) (json.RawMessage, error) {
 	result, err := b.Do(ctx, method, path, token, requestKey, body)
 	return result.Data, err
@@ -186,27 +191,45 @@ func (b *Client) RequestWithKey(ctx context.Context, method, path, token, reques
 
 // Do preserves status and headers while enforcing the common JSON boundary.
 func (b *Client) Do(ctx context.Context, method, path, token, requestKey string, body any) (Response, error) {
+	req, err := b.buildRequest(ctx, method, path, token, requestKey, body)
+	if err != nil {
+		return Response{}, err
+	}
+	return b.send(req)
+}
+
+// DoRaw executes a request against endpoints (such as deliveryv2 /api/v1/inbox*)
+// that return a raw JSON payload directly without the {success, data} envelope.
+func (b *Client) DoRaw(ctx context.Context, method, path, token, requestKey string, body any) (Response, error) {
+	req, err := b.buildRequest(ctx, method, path, token, requestKey, body)
+	if err != nil {
+		return Response{}, err
+	}
+	return b.sendRaw(req)
+}
+
+func (b *Client) buildRequest(ctx context.Context, method, path, token, requestKey string, body any) (*http.Request, error) {
 	parsed, parseErr := url.Parse(path)
 	if !strings.HasPrefix(path, "/api/v1/") && path != "/internal/v1/integration-token/exchange" {
-		return Response{}, errors.New("invalid API path")
+		return nil, errors.New("invalid API path")
 	}
 	if parseErr != nil || parsed.IsAbs() || parsed.Host != "" || parsed.Fragment != "" ||
 		strings.ContainsAny(path, "\r\n\\") {
-		return Response{}, errors.New("invalid API path")
+		return nil, errors.New("invalid API path")
 	}
 	for _, segment := range strings.Split(parsed.Path, "/") {
 		if segment == "." || segment == ".." {
-			return Response{}, errors.New("invalid API path")
+			return nil, errors.New("invalid API path")
 		}
 	}
 	var reader io.Reader
 	if body != nil {
 		data, err := json.Marshal(body)
 		if err != nil {
-			return Response{}, err
+			return nil, err
 		}
 		if len(data) > RequestBodyLimit(method, path) {
-			return Response{}, NewAPIError(400, "request_too_large")
+			return nil, NewAPIError(400, "request_too_large")
 		}
 		reader = bytes.NewReader(data)
 	}
@@ -216,7 +239,7 @@ func (b *Client) Do(ctx context.Context, method, path, token, requestKey string,
 	}
 	req, err := http.NewRequestWithContext(ctx, method, target, reader)
 	if err != nil {
-		return Response{}, err
+		return nil, err
 	}
 	// net/http otherwise replays bodies carrying Idempotency-Key on a broken
 	// reused connection. An uncertain write must be queried by its caller.
@@ -237,7 +260,7 @@ func (b *Client) Do(ctx context.Context, method, path, token, requestKey string,
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	return b.send(req)
+	return req, nil
 }
 
 func RequestBodyLimit(method, path string) int {
@@ -307,5 +330,77 @@ func (b *Client) send(req *http.Request) (Response, error) {
 		return result, &APIError{Status: resp.StatusCode, Code: code, Message: message, Retryable: retryable, RetryAfterSeconds: retryAfter}
 	}
 	result.Data = envelope.Data
+	return result, nil
+}
+
+func (b *Client) sendRaw(req *http.Request) (Response, error) {
+	resp, err := b.client.Do(req)
+	if err != nil {
+		if contextErr := req.Context().Err(); contextErr != nil {
+			return Response{}, contextErr
+		}
+		return Response{}, NewAPIError(503, "upstream_unavailable")
+	}
+	defer resp.Body.Close()
+	result := Response{Status: resp.StatusCode, Header: resp.Header.Clone()}
+	if resp.StatusCode == http.StatusNoContent && req.Method != http.MethodGet {
+		return result, nil
+	}
+	data, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20+1))
+	if err != nil {
+		if contextErr := req.Context().Err(); contextErr != nil {
+			return Response{}, contextErr
+		}
+		return Response{}, NewAPIError(503, "upstream_unavailable")
+	}
+	if len(data) > 4<<20 {
+		return Response{}, NewAPIError(resp.StatusCode, "response_too_large")
+	}
+	trimmed := bytes.TrimSpace(data)
+	if !json.Valid(trimmed) {
+		return Response{}, NewAPIError(503, "upstream_unavailable")
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		code := "upstream_unavailable"
+		message := code
+		retryable := retryableStatus(resp.StatusCode)
+		var retryAfter *int
+		var errEnvelope struct {
+			Error json.RawMessage `json:"error"`
+			Code  string          `json:"code"`
+		}
+		if json.Unmarshal(trimmed, &errEnvelope) == nil {
+			if errEnvelope.Code != "" {
+				code = errEnvelope.Code
+				message = errEnvelope.Code
+			}
+			if len(errEnvelope.Error) > 0 {
+				var errStr string
+				var errObj struct {
+					Code              string `json:"code"`
+					Message           string `json:"message"`
+					Retryable         *bool  `json:"retryable"`
+					RetryAfterSeconds *int   `json:"retryAfterSeconds"`
+				}
+				if json.Unmarshal(errEnvelope.Error, &errStr) == nil && errStr != "" {
+					code = errStr
+					message = errStr
+				} else if json.Unmarshal(errEnvelope.Error, &errObj) == nil {
+					if errObj.Code != "" {
+						code = errObj.Code
+					}
+					if errObj.Message != "" {
+						message = errObj.Message
+					}
+					if errObj.Retryable != nil {
+						retryable = *errObj.Retryable
+					}
+					retryAfter = errObj.RetryAfterSeconds
+				}
+			}
+		}
+		return result, &APIError{Status: resp.StatusCode, Code: code, Message: message, Retryable: retryable, RetryAfterSeconds: retryAfter}
+	}
+	result.Data = json.RawMessage(trimmed)
 	return result, nil
 }

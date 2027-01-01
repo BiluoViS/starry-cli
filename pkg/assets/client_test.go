@@ -12,7 +12,7 @@ import (
 )
 
 func TestSDKReadingLimitsErrorsAndFixedRevision(t *testing.T) {
-	revision := "12345678-1234-4234-8234-123456789abc"
+	revision := "12345678-1234-7234-8234-123456789abc"
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer delegated" {
 			t.Error("wrong credential")
@@ -108,7 +108,7 @@ func TestSDKLineageUsesSingleBoundedReadAndPreservesCursorErrors(t *testing.T) {
 	for _, invalid := range []string{
 		`{"type":"live2d","owner":"1000","slug":"dragon"}`,
 		`{"type":"character","owner":"1000","slug":"dragon","limit":21}`,
-		`{"type":"character","owner":"1000","slug":"dragon","revision":"12345678-1234-4234-8234-123456789abc"}`,
+		`{"type":"character","owner":"1000","slug":"dragon","revision":"12345678-1234-7234-8234-123456789abc"}`,
 	} {
 		if _, err := Call(context.Background(), client, "delegated", "assets_list_lineage", json.RawMessage(invalid)); err == nil {
 			t.Fatal("invalid lineage accepted", invalid)
@@ -124,7 +124,7 @@ func TestSDKLineageUsesSingleBoundedReadAndPreservesCursorErrors(t *testing.T) {
 }
 
 func TestSDKReadingPagePolicyFollowsEndpoint(t *testing.T) {
-	const revision = "12345678-1234-4234-8234-123456789abc"
+	const revision = "12345678-1234-7234-8234-123456789abc"
 	for _, tt := range []struct {
 		name, action, args, data string
 		valid                    bool
@@ -136,11 +136,15 @@ func TestSDKReadingPagePolicyFollowsEndpoint(t *testing.T) {
 		{"package without page", "assets_get_package", `{"type":"character","owner":"1000","slug":"dragon"}`, `{"items":[]}`, false},
 		{"suggestion summary", "assets_get_suggestion", `{"type":"character","owner":"1000","slug":"dragon","suggestionId":"` + revision + `"}`, `{"suggestionId":"` + revision + `"}`, true},
 		{"suggestion content without page", "assets_get_suggestion", `{"type":"character","owner":"1000","slug":"dragon","suggestionId":"` + revision + `","side":"base"}`, `{"items":[]}`, false},
-		{"inbox summary", "assets_get_inbox", `{}`, `{"unreadCount":0}`, true},
-		{"notifications without page", "assets_list_notifications", `{}`, `{"items":[]}`, false},
+		{"inbox summary", "assets_get_inbox", `{}`, `{"unreadCount":0,"revision":0}`, true},
+		{"notifications deliveryv2", "assets_list_notifications", `{}`, `{"items":[],"revision":0,"unreadCount":0}`, true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if strings.HasPrefix(r.URL.Path, "/api/v1/inbox") {
+					w.Write([]byte(tt.data))
+					return
+				}
 				w.Write([]byte(`{"success":true,"data":` + tt.data + `}`))
 			}))
 			defer server.Close()
@@ -158,5 +162,30 @@ func TestSDKReadingPagePolicyFollowsEndpoint(t *testing.T) {
 				t.Fatalf("expected invalid_page, got %v, %v", out, err)
 			}
 		})
+	}
+}
+
+func TestDeliveryV2InboxQueryMappingAndTypeRejection(t *testing.T) {
+	var gotPath string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotPath = r.URL.RequestURI()
+		w.Write([]byte(`{"items":[],"revision":1,"unreadCount":0}`))
+	}))
+	defer server.Close()
+	client, _ := transport.NewClient(transport.Config{BackendURL: server.URL})
+	if _, err := Collaboration(context.Background(), client, "delegated", "assets_list_notifications", json.RawMessage(`{"category":"comment","unreadOnly":true}`)); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if gotPath != "/api/v1/inbox?category=comment&unreadOnly=true" {
+		t.Fatalf("unexpected inbox query: %s", gotPath)
+	}
+	if _, err := Collaboration(context.Background(), client, "delegated", "assets_list_notifications", json.RawMessage(`{"type":"character"}`)); err == nil {
+		t.Fatal("expected explicit error for unsupported legacy type filter")
+	}
+	if _, err := Collaboration(context.Background(), client, "delegated", "assets_get_inbox", json.RawMessage(`{}`)); err != nil {
+		t.Fatalf("unexpected unread-count error: %v", err)
+	}
+	if gotPath != "/api/v1/inbox/unread-count" {
+		t.Fatalf("unexpected unread-count path: %s", gotPath)
 	}
 }

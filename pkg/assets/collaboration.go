@@ -26,9 +26,10 @@ type SuggestionInput struct {
 }
 
 type NotificationsInput struct {
-	Type   string `json:"type,omitempty" jsonschema:"character, worldbook, skill, collection or all; all includes only granted types"`
-	Limit  *int   `json:"limit,omitempty" jsonschema:"1-20, default 10"`
-	Cursor string `json:"cursor,omitempty" jsonschema:"Opaque continuation; reading never marks human messages read"`
+	Category   string `json:"category,omitempty" jsonschema:"Optional deliveryv2 inbox category: comment, governance, publish, or system"`
+	UnreadOnly *bool  `json:"unreadOnly,omitempty" jsonschema:"Return only unread deliveryv2 inbox items"`
+	Limit      *int   `json:"limit,omitempty" jsonschema:"1-20, default 10"`
+	Cursor     string `json:"cursor,omitempty" jsonschema:"Opaque continuation; reading never marks human messages read"`
 }
 
 type StatsInput struct {
@@ -215,25 +216,30 @@ func Collaboration(ctx context.Context, client *transport.Client, token, name st
 		if err := transport.DecodeInput(data, &in); err != nil {
 			return nil, err
 		}
-		if in.Type != "" && in.Type != "all" && !IsResourceType(in.Type) {
-			return nil, errors.New("invalid inbox type")
+		if in.Category != "" && !slices.Contains([]string{"comment", "governance", "publish", "system"}, in.Category) {
+			return nil, errors.New("invalid inbox category")
+		}
+		if name == "assets_get_inbox" {
+			if in.Limit != nil || in.Cursor != "" || in.Category != "" || in.UnreadOnly != nil {
+				return nil, errors.New("inbox unread-count does not accept pagination or filters")
+			}
+			return transport.ReadingObjectResult(client.RequestRaw(ctx, "GET", "/api/v1/inbox/unread-count", token, nil))
 		}
 		q, err := transport.PageQuery(in.Limit, 20, in.Cursor, nil)
 		if err != nil {
 			return nil, err
 		}
-		if name == "assets_get_inbox" && (in.Limit != nil || in.Cursor != "") {
-			return nil, errors.New("inbox does not accept pagination")
+		if in.Category != "" {
+			q.Set("category", in.Category)
 		}
-		if in.Type != "" {
-			q.Set("type", in.Type)
+		if in.UnreadOnly != nil && *in.UnreadOnly {
+			q.Set("unreadOnly", "true")
 		}
-		path = "/api/v1/reading/assets/notifications?"
-		if name == "assets_get_inbox" {
-			path = "/api/v1/reading/assets/inbox?"
-			readResult = transport.ReadingObjectResult
+		path = "/api/v1/inbox"
+		if encoded := q.Encode(); encoded != "" {
+			path += "?" + encoded
 		}
-		path += q.Encode()
+		return transport.ReadingObjectResult(client.RequestRaw(ctx, "GET", path, token, nil))
 	case "assets_get_my_stats":
 		readResult = transport.ReadingObjectResult
 		var in StatsInput

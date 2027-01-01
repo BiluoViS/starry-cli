@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"slices"
+	"strconv"
 	"time"
 )
 
@@ -27,7 +28,7 @@ func WatchDomain(ctx context.Context, domain, cursor string, interval time.Durat
 	path, uri, refresh := "/api/v1/community/inbox", InboxURI, "community_list_notifications"
 	authorized := func(scopes []string) bool { return slices.Contains(scopes, "community.read") }
 	if domain == "assets" {
-		path, uri, refresh = "/api/v1/reading/assets/inbox", AssetsInboxURI, "assets_list_notifications"
+		path, uri, refresh = "/api/v1/inbox/unread-count", AssetsInboxURI, "assets_list_notifications"
 		authorized = func(scopes []string) bool {
 			return HasResourceScope(scopes, "notifications.read")
 		}
@@ -56,23 +57,40 @@ func WatchDomain(ctx context.Context, domain, cursor string, interval time.Durat
 			!authorized(auth.Principal.Scopes) {
 			return newAPIError(403, "integration.forbidden")
 		}
-		data, err := client.Request(ctx, "GET", path, auth.Token, nil)
-		if err != nil {
-			return err
+		var nextCursor string
+		if domain == "assets" {
+			data, err := client.RequestRaw(ctx, "GET", path, auth.Token, nil)
+			if err != nil {
+				return err
+			}
+			var state struct {
+				UnreadCount *int64 `json:"unreadCount"`
+				Revision    *int64 `json:"revision"`
+			}
+			if json.Unmarshal(data, &state) != nil || state.Revision == nil {
+				return newAPIError(503, "upstream_unavailable")
+			}
+			nextCursor = strconv.FormatInt(*state.Revision, 10)
+		} else {
+			data, err := client.Request(ctx, "GET", path, auth.Token, nil)
+			if err != nil {
+				return err
+			}
+			var state struct {
+				Cursor string `json:"cursor"`
+			}
+			if json.Unmarshal(data, &state) != nil || state.Cursor == "" {
+				return newAPIError(503, "upstream_unavailable")
+			}
+			nextCursor = state.Cursor
 		}
-		var state struct {
-			Cursor string `json:"cursor"`
-		}
-		if json.Unmarshal(data, &state) != nil || state.Cursor == "" {
-			return newAPIError(503, "upstream_unavailable")
-		}
-		if !first && state.Cursor == cursor {
+		if !first && nextCursor == cursor {
 			continue
 		}
-		if err := emit(InboxEvent{Type: "inbox_updated", URI: uri, Cursor: state.Cursor, Refresh: refresh}); err != nil {
+		if err := emit(InboxEvent{Type: "inbox_updated", URI: uri, Cursor: nextCursor, Refresh: refresh}); err != nil {
 			return err
 		}
-		cursor = state.Cursor
+		cursor = nextCursor
 		first = false
 	}
 }

@@ -115,7 +115,7 @@ func TestLiveResourceCollaborationSubscriptionProtocol(t *testing.T) {
 	if err != nil || len(read.Contents) != 1 {
 		t.Fatal("resource read", err)
 	}
-	call("assets_list_notifications", map[string]any{"type": address["type"], "limit": 1})
+	call("assets_list_notifications", map[string]any{"category": "comment", "limit": 1})
 	session.Close()
 	for len(events) > 0 {
 		<-events

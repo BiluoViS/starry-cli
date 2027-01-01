@@ -45,11 +45,12 @@ func (s streamObserver) RoundTrip(r *http.Request) (*http.Response, error) {
 func TestSDKSubscriptionUpdateReconnectRevocationAndIsolation(t *testing.T) {
 	for _, domain := range []struct{ name, uri, path string }{
 		{"community", community.InboxURI, "/api/v1/community/inbox"},
-		{"assets", community.AssetsInboxURI, "/api/v1/reading/assets/inbox"},
+		{"assets", community.AssetsInboxURI, "/api/v1/inbox/unread-count"},
 	} {
 		t.Run(domain.name, func(t *testing.T) {
 			var mu sync.Mutex
 			revision := "one"
+			assetsRev := int64(1)
 			revoked := false
 			polls := 0
 			backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -76,7 +77,11 @@ func TestSDKSubscriptionUpdateReconnectRevocationAndIsolation(t *testing.T) {
 				}
 				if r.URL.Path == domain.path {
 					polls++
-					json.NewEncoder(w).Encode(map[string]any{"success": true, "data": map[string]string{"cursor": revision}})
+					if domain.name == "assets" {
+						json.NewEncoder(w).Encode(map[string]any{"unreadCount": 1, "revision": assetsRev})
+					} else {
+						json.NewEncoder(w).Encode(map[string]any{"success": true, "data": map[string]string{"cursor": revision}})
+					}
 					return
 				}
 				t.Error("unexpected API path", r.URL.Path)
@@ -136,10 +141,15 @@ func TestSDKSubscriptionUpdateReconnectRevocationAndIsolation(t *testing.T) {
 			wait(events)
 			mu.Lock()
 			revision = "two"
+			assetsRev = 2
 			mu.Unlock()
 			wait(events)
 			read, err := a.ReadResource(ctx, &mcp.ReadResourceParams{URI: domain.uri})
-			if err != nil || !strings.Contains(read.Contents[0].Text, "two") {
+			expectedToken := "two"
+			if domain.name == "assets" {
+				expectedToken = `"revision":2`
+			}
+			if err != nil || !strings.Contains(read.Contents[0].Text, expectedToken) {
 				t.Fatal(read, err)
 			}
 			a.Close()
