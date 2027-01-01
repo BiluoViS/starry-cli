@@ -62,7 +62,7 @@ func TestAuthoringToolsAreScopedAndUseDurableWriteRoute(t *testing.T) {
 		}
 	}
 	result, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "catalog_create_character", Arguments: map[string]any{
-		"requestKey": "stable-key", "id": "12345678-1234-4234-8234-123456789abc", "fields": map[string]any{"name": "Draft"}}})
+		"requestKey": "stable-key", "id": "12345678-1234-7234-8234-123456789abc", "fields": map[string]any{"name": "Draft"}}})
 	if err != nil || result.IsError || !called {
 		t.Fatal(result, err, called)
 	}

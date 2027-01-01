@@ -65,11 +65,11 @@ func TestResourceCommandsUseSharedHTTPReading(t *testing.T) {
 		{[]string{"asset", "get"}, `{"type":"character","owner":"1000","slug":"dragon"}`, "/api/v1/reading/assets/character/1000/dragon"},
 		{[]string{"asset", "package"}, `{"type":"worldbook","owner":"1000","slug":"book","group":"entries"}`, "/api/v1/reading/assets/worldbook/1000/book/entries"},
 		{[]string{"asset", "revisions"}, `{"type":"character","owner":"1000","slug":"dragon"}`, "/api/v1/reading/assets/character/1000/dragon/history"},
-		{[]string{"asset", "diff"}, `{"type":"character","owner":"1000","slug":"dragon","to":"12345678-1234-4234-8234-123456789abc"}`, "/api/v1/reading/assets/character/1000/dragon/difference"},
+		{[]string{"asset", "diff"}, `{"type":"character","owner":"1000","slug":"dragon","to":"12345678-1234-7234-8234-123456789abc"}`, "/api/v1/reading/assets/character/1000/dragon/difference"},
 		{[]string{"character", "list"}, `{}`, "/api/v1/reading/catalog/characters"},
-		{[]string{"resource", "use-access"}, `{"type":"skill","id":"12345678-1234-4234-8234-123456789abc"}`, "/api/v1/reading/catalog/skills/12345678-1234-4234-8234-123456789abc/use-access"},
-		{[]string{"resource", "edit-access"}, `{"type":"skill","id":"12345678-1234-4234-8234-123456789abc"}`, "/api/v1/reading/catalog/skills/12345678-1234-4234-8234-123456789abc/edit-access"},
-		{[]string{"worldbook", "entries", "get"}, `{"bookId":"12345678-1234-4234-8234-123456789abc","entryId":"22345678-1234-4234-8234-123456789abc"}`, "/api/v1/reading/catalog/worldbooks/12345678-1234-4234-8234-123456789abc/entries/22345678-1234-4234-8234-123456789abc"},
+		{[]string{"resource", "use-access"}, `{"type":"skill","id":"12345678-1234-7234-8234-123456789abc"}`, "/api/v1/reading/catalog/skills/12345678-1234-7234-8234-123456789abc/use-access"},
+		{[]string{"resource", "edit-access"}, `{"type":"skill","id":"12345678-1234-7234-8234-123456789abc"}`, "/api/v1/reading/catalog/skills/12345678-1234-7234-8234-123456789abc/edit-access"},
+		{[]string{"worldbook", "entries", "get"}, `{"bookId":"12345678-1234-7234-8234-123456789abc","entryId":"22345678-1234-7234-8234-123456789abc"}`, "/api/v1/reading/catalog/worldbooks/12345678-1234-7234-8234-123456789abc/entries/22345678-1234-7234-8234-123456789abc"},
 	} {
 		var stdout, stderr bytes.Buffer
 		code := Run(context.Background(), append(item.args, "--input", "-"), strings.NewReader(item.input), &stdout, &stderr)

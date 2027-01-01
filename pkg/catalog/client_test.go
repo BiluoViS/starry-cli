@@ -10,7 +10,7 @@ import (
 )
 
 func TestCatalogReadingPagePolicyFollowsEndpoint(t *testing.T) {
-	const id = "12345678-1234-4234-8234-123456789abc"
+	const id = "12345678-1234-7234-8234-123456789abc"
 	for _, tt := range []struct {
 		name, action, args, data string
 		valid                    bool

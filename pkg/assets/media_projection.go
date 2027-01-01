@@ -6,7 +6,7 @@ import (
 	"strings"
 )
 
-var canonicalAssetUUIDPattern = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
+var canonicalAssetUUIDPattern = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
 
 // ParseCanonicalAssetURI parses canonical asset://<uuid> references and returns
 // the normalized lowercase UUID.

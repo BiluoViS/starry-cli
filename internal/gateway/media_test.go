@@ -39,7 +39,7 @@ func TestMediaToolsRequireUploadGrantAndUseHostHandleOnly(t *testing.T) {
 			if strings.Contains(r.URL.Path, "/blobs/") {
 				w.Write([]byte(`{"success":true,"data":{"sha256":"` + strings.Repeat("a", 64) + `","byte_size":20}}`))
 			} else {
-				w.Write([]byte(`{"success":true,"data":{"asset_id":"12345678-1234-4234-8234-123456789abc","sha256":"` + strings.Repeat("a", 64) + `"}}`))
+				w.Write([]byte(`{"success":true,"data":{"asset_id":"12345678-1234-7234-8234-123456789abc","sha256":"` + strings.Repeat("a", 64) + `"}}`))
 			}
 		}))
 		handler, _ := NewHandler(Config{BackendURL: upstream.URL, ExchangeSecret: strings.Repeat("s", 32)})

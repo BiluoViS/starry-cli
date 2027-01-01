@@ -22,14 +22,14 @@ func TestCollaborationPreservesIntentAndDisallowsUnknownFields(t *testing.T) {
 		}
 		var body map[string]any
 		json.NewDecoder(r.Body).Decode(&body)
-		if body["publishAs"] != "owner" || body["expectedRevision"] != "12345678-1234-4234-8234-123456789abc" || body["type"] != nil {
+		if body["publishAs"] != "owner" || body["expectedRevision"] != "12345678-1234-7234-8234-123456789abc" || body["type"] != nil {
 			t.Error("intent content changed")
 		}
 		w.Write([]byte(`{"success":true,"data":{"operationId":"same","status":"succeeded"}}`))
 	}))
 	defer server.Close()
 	client, _ := transport.NewClient(transport.Config{BackendURL: server.URL})
-	input := `{"type":"character","owner":"1000","slug":"card","requestKey":"unchanged","publishAs":"owner","expectedRevision":"12345678-1234-4234-8234-123456789abc","suggestionId":"12345678-1234-4234-8234-123456789abd"}`
+	input := `{"type":"character","owner":"1000","slug":"card","requestKey":"unchanged","publishAs":"owner","expectedRevision":"12345678-1234-7234-8234-123456789abc","suggestionId":"12345678-1234-7234-8234-123456789abd"}`
 	if _, err := Collaboration(context.Background(), client, "delegate", "assets_adopt_suggestion", json.RawMessage(input)); err != nil {
 		t.Fatal(err)
 	}
@@ -55,14 +55,14 @@ func TestAcquireUsesCompleteGraphIntentAndRejectsForkOnlyFields(t *testing.T) {
 	}))
 	defer server.Close()
 	client, _ := transport.NewClient(transport.Config{BackendURL: server.URL})
-	input := `{"type":"collection","owner":"1000","slug":"set","requestKey":"acquire-set","mode":"durable","expectedRevision":"12345678-1234-4234-8234-123456789abc","planHash":"` + strings.Repeat("a", 64) + `"}`
+	input := `{"type":"collection","owner":"1000","slug":"set","requestKey":"acquire-set","mode":"durable","expectedRevision":"12345678-1234-7234-8234-123456789abc","planHash":"` + strings.Repeat("a", 64) + `"}`
 	if !IsCollaboration("assets_acquire") {
 		t.Fatal("acquire not dispatched")
 	}
 	if _, err := Collaboration(context.Background(), client, "delegate", "assets_acquire", json.RawMessage(input)); err != nil {
 		t.Fatal(err)
 	}
-	bad := strings.TrimSuffix(input, "}") + `,"draftId":"12345678-1234-4234-8234-123456789abd"}`
+	bad := strings.TrimSuffix(input, "}") + `,"draftId":"12345678-1234-7234-8234-123456789abd"}`
 	if _, err := Collaboration(context.Background(), client, "delegate", "assets_acquire", json.RawMessage(bad)); err == nil {
 		t.Fatal("acquire accepted fork-only field")
 	}
@@ -101,7 +101,7 @@ func TestCollaborationLostResponseKeepsOriginalOperationIntent(t *testing.T) {
 	}))
 	defer server.Close()
 	client, _ := transport.NewClient(transport.Config{BackendURL: server.URL})
-	input := json.RawMessage(`{"type":"character","owner":"1000","slug":"card","requestKey":"original-adoption","publishAs":"owner","expectedRevision":"12345678-1234-4234-8234-123456789abc","suggestionId":"12345678-1234-4234-8234-123456789abd"}`)
+	input := json.RawMessage(`{"type":"character","owner":"1000","slug":"card","requestKey":"original-adoption","publishAs":"owner","expectedRevision":"12345678-1234-7234-8234-123456789abc","suggestionId":"12345678-1234-7234-8234-123456789abd"}`)
 	_, err := Collaboration(context.Background(), client, "delegate", "assets_adopt_suggestion", input)
 	var api *transport.APIError
 	if !errors.As(err, &api) || api.Code != "outcome_unknown" || api.Retryable || writes.Load() != 1 {
@@ -139,7 +139,7 @@ func TestAcquisitionPlanAndCommitPreserveExplicitEmptySelection(t *testing.T) {
 	}))
 	defer server.Close()
 	client, _ := transport.NewClient(transport.Config{BackendURL: server.URL})
-	plan := `{"type":"collection","owner":"1000","slug":"set","revision":"12345678-1234-4234-8234-123456789abc","strategy":"copy","mode":"durable"}`
+	plan := `{"type":"collection","owner":"1000","slug":"set","revision":"12345678-1234-7234-8234-123456789abc","strategy":"copy","mode":"durable"}`
 	if _, err := Collaboration(context.Background(), client, "delegate", "assets_plan_acquisition", json.RawMessage(plan)); err != nil {
 		t.Fatal(err)
 	}

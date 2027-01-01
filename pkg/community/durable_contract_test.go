@@ -15,7 +15,7 @@ import (
 // Exercise the public dispatcher, not the generic HTTP client. A successful raw
 // HTTP request alone does not show that MCP can bind the new release contract.
 func TestDurableDispatchContract(t *testing.T) {
-	const id = "12345678-1234-4234-8234-123456789abc"
+	const id = "12345678-1234-7234-8234-123456789abc"
 	const key = "gate-request"
 	digest := strings.Repeat("a", 64)
 	for _, tc := range []struct {

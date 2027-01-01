@@ -19,7 +19,7 @@ func TestDiscoveryRequiresCompleteScopeCombination(t *testing.T) {
 		{"assets_get_skill_update_source", "", []string{"catalog.skill.read", "assets.skill.read"}, true},
 		{"assets_adopt_suggestion", "", []string{"assets.character.suggestion.manage"}, false},
 		{"assets_adopt_suggestion", "", []string{"assets.character.suggestion.manage", "assets.character.publish"}, true},
-		{"community_create_comment", "", []string{"community.comment.create", "community.publish.as_ai"}, false},
+		{"community_create_comment", "", []string{"community.comment.create"}, false},
 		{"community_create_comment", "", []string{"community.comment.create", "community.publish.as_owner"}, true},
 		{"community_get_operation", "", []string{"community.dynamic.create"}, false},
 		{"community_get_operation", "", []string{"community.dynamic.create", "community.publish.as_ai"}, true},

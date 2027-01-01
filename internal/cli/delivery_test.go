@@ -12,7 +12,7 @@ import (
 )
 
 func TestDurableAccountDeliveryCLI(t *testing.T) {
-	const id = "12345678-1234-4234-8234-123456789abc"
+	const id = "12345678-1234-7234-8234-123456789abc"
 	const key = "intent:acquire-1"
 	hash := strings.Repeat("a", 64)
 	plan := `{"type":"character","owner":"1000","slug":"card","revision":"` + id + `","mode":"durable"}`

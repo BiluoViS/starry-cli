@@ -12,7 +12,7 @@ import (
 )
 
 func TestSkillUpdateSourceRemainsSeparateFromDurableAcquisition(t *testing.T) {
-	id := "12345678-1234-4234-8234-123456789abc"
+	id := "12345678-1234-7234-8234-123456789abc"
 	update := `{"sourceSkillId":"` + id + `","expectedVersion":4,"bindings":[{"id":"` + id + `","expectedVersion":3}]}`
 	calls := 0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

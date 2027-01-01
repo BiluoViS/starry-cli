@@ -48,7 +48,7 @@ func TestActionDispatchPreservesLargeVersionsAndExplicitNull(t *testing.T) {
 	}
 	defer session.Close()
 	result, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "catalog_update_character", Arguments: json.RawMessage(
-		`{"requestKey":"exact-intent","id":"12345678-1234-4234-8234-123456789abc","expectedVersion":` + version + `,"expectedReadingVersion":"fixed-version","fields":{"description":null}}`)})
+		`{"requestKey":"exact-intent","id":"12345678-1234-7234-8234-123456789abc","expectedVersion":` + version + `,"expectedReadingVersion":"fixed-version","fields":{"description":null}}`)})
 	if err != nil || result.IsError || calls != 1 {
 		t.Fatal("original intent failed", result, err, calls)
 	}

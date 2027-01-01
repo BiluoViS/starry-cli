@@ -62,7 +62,7 @@ type DiffInput struct {
 	Cursor    string `json:"cursor,omitempty" jsonschema:"Repeat from/to and all other arguments"`
 }
 
-var UUID = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
+var UUID = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
 var slugID = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,127}$`)
 
 func resourcePath(in ResourceInput) (string, error) {

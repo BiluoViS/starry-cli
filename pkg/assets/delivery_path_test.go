@@ -13,7 +13,7 @@ import (
 
 func TestDeliveryFactPreservesRequestKeyWithEmbeddedDots(t *testing.T) {
 	const key = "a..b"
-	const id = "12345678-1234-4234-8234-123456789abc"
+	const id = "12345678-1234-7234-8234-123456789abc"
 	calls := 0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls++

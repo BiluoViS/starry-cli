@@ -75,7 +75,7 @@ type importProgress struct {
 
 func stableID(seed string) string {
 	sum := sha256.Sum256([]byte(seed))
-	sum[6], sum[8] = (sum[6]&15)|0x50, (sum[8]&63)|0x80
+	sum[6], sum[8] = (sum[6]&15)|0x70, (sum[8]&63)|0x80
 	s := hex.EncodeToString(sum[:16])
 	return s[:8] + "-" + s[8:12] + "-" + s[12:16] + "-" + s[16:20] + "-" + s[20:]
 }

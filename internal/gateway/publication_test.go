@@ -63,8 +63,8 @@ func TestPublicationToolsPreservePreviewAndUseScopedRoutes(t *testing.T) {
 		t.Fatal("publication scope leakage", names)
 	}
 	result, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "assets_publish", Arguments: map[string]any{
-		"type": "character", "requestKey": "stable-publish", "draftId": "12345678-1234-4234-8234-123456789abc",
-		"slug": "card", "publishAs": "owner", "previewId": "12345678-1234-4234-8234-123456789abd",
+		"type": "character", "requestKey": "stable-publish", "draftId": "12345678-1234-7234-8234-123456789abc",
+		"slug": "card", "publishAs": "owner", "previewId": "12345678-1234-7234-8234-123456789abd",
 		"snapshot": strings.Repeat("a", 64)}})
 	if err != nil || result.IsError || calls != 1 {
 		t.Fatal(result, err, calls)

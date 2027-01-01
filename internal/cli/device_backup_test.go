@@ -31,7 +31,7 @@ func TestDeviceBackupPrivateAtomicThenVerifyWithoutHost(t *testing.T) {
 	}
 	h := func(b []byte) string { return fmt.Sprintf("%x", sha256.Sum256(b)) }
 	payload := []byte(`{"asset_type":"worldbook","schema_version":"starry_formal_asset_manifest_v1","content":{"name":"private test contents"}}`)
-	uuid := "12345678-1234-4234-8234-123456789abc"
+	uuid := "12345678-1234-7234-8234-123456789abc"
 	manifest, e := json.Marshal(map[string]any{"schema": "starry.delivery-manifest.v1", "root_repository_id": uuid, "root_revision_id": uuid, "nodes": []any{map[string]any{"source_repository_id": uuid, "source_revision_id": uuid, "resource_type": "worldbook", "source_manifest_digest": "sha256:" + h(payload), "payload_digest": h(payload), "payload_byte_size": len(payload), "terms_version": "local-copy-v1", "terms_digest": "4be750cad835d2a437487232d74303eac4e4b49f79d3402abce32d692f3a4883", "dependencies": []any{}, "media": []any{}}}})
 	if e != nil {
 		t.Fatal(e)
@@ -170,7 +170,7 @@ func TestDeviceOversizedRequestStopsBeforeConnecting(t *testing.T) {
 func TestDeviceBackupRepairVerifiesThenSendsImmutableSnapshot(t *testing.T) {
 	h := func(b []byte) string { return fmt.Sprintf("%x", sha256.Sum256(b)) }
 	p := []byte(`{"asset_type":"worldbook","schema_version":"starry_formal_asset_manifest_v1","content":{"name":"private sample"}}`)
-	uuid := "12345678-1234-4234-8234-123456789abc"
+	uuid := "12345678-1234-7234-8234-123456789abc"
 	m, _ := json.Marshal(map[string]any{"schema": "starry.delivery-manifest.v1", "root_repository_id": uuid, "root_revision_id": uuid, "nodes": []any{map[string]any{"source_repository_id": uuid, "source_revision_id": uuid, "resource_type": "worldbook", "source_manifest_digest": "sha256:" + h(p), "payload_digest": h(p), "payload_byte_size": len(p), "terms_version": "local-copy-v1", "terms_digest": "4be750cad835d2a437487232d74303eac4e4b49f79d3402abce32d692f3a4883", "dependencies": []any{}, "media": []any{}}}})
 	id := h(m)
 	var zip bytes.Buffer

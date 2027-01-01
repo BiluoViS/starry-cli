@@ -11,8 +11,8 @@ import (
 )
 
 func fixture() (map[string]any, map[string][]byte) {
-	a := "12345678-1234-4234-8234-123456789abc"
-	b := "22345678-1234-4234-8234-123456789abc"
+	a := "12345678-1234-7234-8234-123456789abc"
+	b := "22345678-1234-7234-8234-123456789abc"
 	skill := []byte(`{"asset_type":"skill","schema_version":"starry_formal_asset_manifest_v1","content":{"files":[{"path":"SKILL.md","content":"eA=="}]}}`)
 	root := []byte(`{"asset_type":"character","schema_version":"starry_formal_asset_manifest_v1","content":{"name":"private title"}}`)
 	media := []byte("private media")

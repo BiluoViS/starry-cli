@@ -76,7 +76,7 @@ func TestAuthoringSharedRequestPreservesNullAnd201(t *testing.T) {
 		t.Fatal(err)
 	}
 	out, err := Call(context.Background(), client, "delegate", "catalog_update_character",
-		json.RawMessage(`{"requestKey":"intent-1","id":"12345678-1234-4234-8234-123456789abc","expectedVersion":1,"expectedReadingVersion":"2","fields":{"description":null}}`))
+		json.RawMessage(`{"requestKey":"intent-1","id":"12345678-1234-7234-8234-123456789abc","expectedVersion":1,"expectedReadingVersion":"2","fields":{"description":null}}`))
 	if err != nil || out["httpStatus"] != 201 || out["requestId"] != "request-1" {
 		t.Fatal(out, err)
 	}
@@ -93,16 +93,16 @@ func TestEditAccessIsAuthenticatedReadWithoutMutationKey(t *testing.T) {
 func testAccessIsAuthenticatedReadWithoutMutationKey(t *testing.T, purpose string) {
 	t.Helper()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != "GET" || r.URL.Path != "/api/v1/reading/catalog/skills/12345678-1234-4234-8234-123456789abc/"+purpose+"-access" ||
+		if r.Method != "GET" || r.URL.Path != "/api/v1/reading/catalog/skills/12345678-1234-7234-8234-123456789abc/"+purpose+"-access" ||
 			r.Header.Get("Authorization") != "Bearer delegate" || r.Header.Get("Idempotency-Key") != "" {
 			t.Fatalf("wrong use-access request: %s %s", r.Method, r.URL.Path)
 		}
-		w.Write([]byte(`{"success":true,"data":{"allowed":true,"resources":[{"type":"skill","id":"12345678-1234-4234-8234-123456789abc"}]}}`))
+		w.Write([]byte(`{"success":true,"data":{"allowed":true,"resources":[{"type":"skill","id":"12345678-1234-7234-8234-123456789abc"}]}}`))
 	}))
 	defer server.Close()
 	client, _ := transport.NewClient(transport.Config{BackendURL: server.URL})
 	if _, err := Call(context.Background(), client, "delegate", "catalog_check_"+purpose+"_access",
-		json.RawMessage(`{"type":"skill","id":"12345678-1234-4234-8234-123456789abc"}`)); err != nil {
+		json.RawMessage(`{"type":"skill","id":"12345678-1234-7234-8234-123456789abc"}`)); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -115,7 +115,7 @@ func TestAuthoringUnknownOutcomeIsNotOrdinaryRetry(t *testing.T) {
 	defer server.Close()
 	client, _ := transport.NewClient(transport.Config{BackendURL: server.URL})
 	_, err := Call(context.Background(), client, "delegate", "catalog_create_character",
-		json.RawMessage(`{"requestKey":"intent-1","id":"12345678-1234-4234-8234-123456789abc","fields":{"name":"Draft"}}`))
+		json.RawMessage(`{"requestKey":"intent-1","id":"12345678-1234-7234-8234-123456789abc","fields":{"name":"Draft"}}`))
 	api, ok := err.(*transport.APIError)
 	if !ok || api.Code != "outcome_unknown" || api.Retryable {
 		t.Fatal(err)
@@ -124,9 +124,9 @@ func TestAuthoringUnknownOutcomeIsNotOrdinaryRetry(t *testing.T) {
 
 func TestSkillFilesAndCollectionChangesRetainAtomicInput(t *testing.T) {
 	for _, test := range []struct{ name, action, input string }{
-		{"catalog_update_skill", "skill.update", `{"requestKey":"files-intent","id":"12345678-1234-4234-8234-123456789abc","expectedVersion":3,"expectedReadingVersion":"5","fields":{"files":[{"path":"SKILL.md","media_type":"text/markdown","content_text":"---\nname: demo\ndescription: sample\n---\nHello"}]}}`},
-		{"catalog_apply_character_skills", "skill_binding.apply", `{"requestKey":"files-intent","parentId":"12345678-1234-4234-8234-123456789abc","expectedReadingVersion":"5","changes":[{"action":"create","id":"12345678-1234-4234-8234-123456789abd","fields":{"skill_draft_id":"12345678-1234-4234-8234-123456789abe","expected_version":1,"configuration":{"user_config":{"activation":"manual"}}}}]}`},
-		{"catalog_apply_collection_items", "collection_item.apply", `{"requestKey":"files-intent","parentId":"12345678-1234-4234-8234-123456789abc","expectedReadingVersion":"5","changes":[{"action":"delete","id":"12345678-1234-4234-8234-123456789abd","expectedVersion":2}]}`},
+		{"catalog_update_skill", "skill.update", `{"requestKey":"files-intent","id":"12345678-1234-7234-8234-123456789abc","expectedVersion":3,"expectedReadingVersion":"5","fields":{"files":[{"path":"SKILL.md","media_type":"text/markdown","content_text":"---\nname: demo\ndescription: sample\n---\nHello"}]}}`},
+		{"catalog_apply_character_skills", "skill_binding.apply", `{"requestKey":"files-intent","parentId":"12345678-1234-7234-8234-123456789abc","expectedReadingVersion":"5","changes":[{"action":"create","id":"12345678-1234-7234-8234-123456789abd","fields":{"skill_draft_id":"12345678-1234-7234-8234-123456789abe","expected_version":1,"configuration":{"user_config":{"activation":"manual"}}}}]}`},
+		{"catalog_apply_collection_items", "collection_item.apply", `{"requestKey":"files-intent","parentId":"12345678-1234-7234-8234-123456789abc","expectedReadingVersion":"5","changes":[{"action":"delete","id":"12345678-1234-7234-8234-123456789abd","expectedVersion":2}]}`},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

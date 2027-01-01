@@ -31,7 +31,7 @@ func TestMediaRejectsLegacyTicketAndServerPath(t *testing.T) {
 func TestMediaDownloadRejectsHrefAndWrongFixedSelector(t *testing.T) {
 	for _, fixed := range []bool{false, true} {
 		t.Run(map[bool]string{false: "workspace", true: "published"}[fixed], func(t *testing.T) {
-			const id = "12345678-1234-4234-8234-123456789abc"
+			const id = "12345678-1234-7234-8234-123456789abc"
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				w.Header().Set("Content-Type", "application/json")
 				if fixed {

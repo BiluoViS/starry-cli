@@ -15,9 +15,9 @@ import (
 func TestPublicationUsesExactInputsAndPreservesUnknownIntent(t *testing.T) {
 	ctx := context.Background()
 	input := PublicationInput{Type: "character", RequestKey: "publish-intent-1",
-		DraftID: "12345678-1234-4234-8234-123456789abc", Slug: "card",
+		DraftID: "12345678-1234-7234-8234-123456789abc", Slug: "card",
 		PublishAs: "ai", AIIdentityID: "approved-ai",
-		PreviewID: "12345678-1234-4234-8234-123456789abd",
+		PreviewID: "12345678-1234-7234-8234-123456789abd",
 		Snapshot:  "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"}
 	var calls atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -54,8 +54,8 @@ func TestPublicationUsesExactInputsAndPreservesUnknownIntent(t *testing.T) {
 		t.Fatal("uncertain write is retried or misclassified", err, calls.Load())
 	}
 	for _, invalid := range []string{
-		`{"type":"character","requestKey":"x","draftId":"12345678-1234-4234-8234-123456789abc","slug":"card","publishAs":"owner","aiIdentityId":"forged"}`,
-		`{"type":"character","requestKey":"x","draftId":"12345678-1234-4234-8234-123456789abc","slug":"card","publishAs":"owner","author":{"name":"forged"}}`,
+		`{"type":"character","requestKey":"x","draftId":"12345678-1234-7234-8234-123456789abc","slug":"card","publishAs":"owner","aiIdentityId":"forged"}`,
+		`{"type":"character","requestKey":"x","draftId":"12345678-1234-7234-8234-123456789abc","slug":"card","publishAs":"owner","author":{"name":"forged"}}`,
 	} {
 		if _, err := Publication(ctx, client, "delegated", "assets_publish", json.RawMessage(invalid)); err == nil {
 			t.Fatal("invalid signature accepted")

@@ -118,8 +118,8 @@ func TestExportReadersRejectInvalidPagesAndVersionChanges(t *testing.T) {
 }
 
 func TestPublishedExportCannotReplaceExplicitRevision(t *testing.T) {
-	const requested = "12345678-1234-4234-8234-123456789abc"
-	const unexpected = "12345678-1234-4234-8234-123456789abd"
+	const requested = "12345678-1234-7234-8234-123456789abc"
+	const unexpected = "12345678-1234-7234-8234-123456789abd"
 	var calls atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls.Add(1)
@@ -168,7 +168,7 @@ func TestImportResumeQueriesOriginalCommittedIntentAndNeverRetriesUnknown(t *tes
 	client, _ := transport.NewClient(transport.Config{BackendURL: server.URL})
 	path := filepath.Join(t.TempDir(), "progress.json")
 	p := importProgress{Version: 1, Binding: "same-connection", Type: "character", Key: "file-intent",
-		Media: map[string]string{}, Graph: fileGraph{Character: map[string]any{"id": "12345678-1234-4234-8234-123456789abc"}}}
+		Media: map[string]string{}, Graph: fileGraph{Character: map[string]any{"id": "12345678-1234-7234-8234-123456789abc"}}}
 	p.Steps, _ = normalizeGraph(&fileGraph{Character: map[string]any{"id": "source", "name": "card"}}, "character", "seed")
 	p.Steps[0].Input.RequestKey = "original"
 	if err := saveProgress(path, p); err != nil {
@@ -197,7 +197,7 @@ func TestImportResumeQueriesOriginalCommittedIntentAndNeverRetriesUnknown(t *tes
 }
 
 func TestImportMediaResumeOnlyQueriesAfterRegistrationStarted(t *testing.T) {
-	const assetID = "12345678-1234-4234-8234-123456789abc"
+	const assetID = "12345678-1234-7234-8234-123456789abc"
 	const digest = "source-digest"
 	const key = "file-intent"
 	png := []byte("\x89PNG\r\n\x1a\nfixture")
@@ -375,7 +375,7 @@ func TestCollectionImportRemapsSharedSkillAndDisabledBindings(t *testing.T) {
 			{"target_type": "character", "target_id": "b", "sort_order": 2},
 		},
 		AcquisitionOrigins: map[string]map[string]any{"s": {
-			"owner_user_id": "owner", "resource_type": "skill", "resource_id": "12345678-1234-4234-8234-123456789abc",
+			"owner_user_id": "owner", "resource_type": "skill", "resource_id": "12345678-1234-7234-8234-123456789abc",
 		}},
 	}
 	steps, err := normalizeGraph(&g, "collection", "seed")
